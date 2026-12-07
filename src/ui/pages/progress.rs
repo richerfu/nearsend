@@ -5,7 +5,8 @@ use crate::state::transfer_state::{
     TransferDirection, TransferInfo, TransferState, TransferStatus,
 };
 use crate::ui::components::chrome::{
-    back_icon_button, empty_state, header_icon_button, page_header,
+    back_icon_button, bottom_action_bar, empty_state, header_icon_button, page_canvas_bg,
+    page_header, surface_card_for,
 };
 use crate::ui::components::transfer_item::TransferItem;
 use crate::ui::icons::{app_icon, loading_icon, paths};
@@ -113,7 +114,7 @@ impl gpui::Render for ProgressPage {
 
         v_flex()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 direction_label,
                 back_icon_button("progress-back", cx, |this, window, cx| {
@@ -161,48 +162,58 @@ impl gpui::Render for ProgressPage {
                             .gap(spacing::MD)
                             // Overall progress
                             .child(
-                                v_flex()
-                                    .gap(spacing::SM)
-                                    .child(
-                                        h_flex()
-                                            .justify_between()
-                                            .child(
+                                surface_card_for(layout, cx).p(px(16.)).child(
+                                    v_flex()
+                                        .w_full()
+                                        .gap(spacing::SM)
+                                        .child(
+                                            h_flex()
+                                                .justify_between()
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child(file_count_text),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .font_semibold()
+                                                        .text_color(cx.theme().primary)
+                                                        .child(format!(
+                                                            "{:.0}%",
+                                                            progress_val * 100.0
+                                                        )),
+                                                ),
+                                        )
+                                        .child(
+                                            Progress::new("overall-progress")
+                                                .value((progress_val * 100.0) as f32)
+                                                .w_full(),
+                                        )
+                                        .when(!current_file_name.is_empty(), |this| {
+                                            this.child(
                                                 div()
-                                                    .text_sm()
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .child(file_count_text),
+                                                    .text_base()
+                                                    .font_semibold()
+                                                    .text_color(cx.theme().foreground)
+                                                    .overflow_hidden()
+                                                    .truncate()
+                                                    .child(format!(
+                                                        "当前文件：{}",
+                                                        current_file_name
+                                                    )),
                                             )
-                                            .child(
+                                        })
+                                        .when(!speed_text.is_empty(), |this| {
+                                            this.child(
                                                 div()
-                                                    .text_sm()
+                                                    .text_xs()
                                                     .text_color(cx.theme().muted_foreground)
-                                                    .child(format!("{:.0}%", progress_val * 100.0)),
-                                            ),
-                                    )
-                                    .child(
-                                        Progress::new("overall-progress")
-                                            .value((progress_val * 100.0) as f32)
-                                            .w_full(),
-                                    )
-                                    .when(!current_file_name.is_empty(), |this| {
-                                        this.child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .text_color(cx.theme().foreground)
-                                                .overflow_hidden()
-                                                .truncate()
-                                                .child(format!("当前文件：{}", current_file_name)),
-                                        )
-                                    })
-                                    .when(!speed_text.is_empty(), |this| {
-                                        this.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(speed_text),
-                                        )
-                                    }),
+                                                    .child(speed_text),
+                                            )
+                                        }),
+                                ),
                             )
                             // Per-file list
                             .when_some(transfer.clone(), |this, t| {
@@ -241,46 +252,47 @@ impl gpui::Render for ProgressPage {
                     ),
             )
             // Bottom action button
-            .child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .max_w(layout.content_max_width(960.))
-                    .mx_auto()
-                    .px(layout.page_padding)
-                    .py(px(15.))
-                    .child(if is_done {
-                        Button::new("progress-done")
-                            .primary()
-                            .w_full()
-                            .on_click(cx.listener(|this, _event, window, cx| {
-                                if let Some(root) = &this.root {
-                                    let _ = root.update(cx, |this, cx| {
-                                        this.go_back_or_navigate(routes::HOME, cx);
-                                    });
-                                } else {
-                                    NavigationRegistry::for_window(window, cx).update(
-                                        cx,
-                                        |navigation, cx| {
-                                            navigation.go_back_or_navigate(routes::HOME, cx);
-                                        },
-                                    );
-                                }
-                                window.refresh();
-                            }))
-                            .child("完成")
-                    } else {
-                        Button::new("progress-cancel")
-                            .with_variant(gpui_component::button::ButtonVariant::Danger)
-                            .outline()
-                            .w_full()
-                            .on_click(cx.listener(|_this, _event, window, _cx| {
-                                crate::core::send_cancel_events::request_send_cancel();
-                                window.refresh();
-                            }))
-                            .child("取消")
-                    }),
-            )
+            .child(bottom_action_bar(
+                layout.content_max_width(960.),
+                layout.page_padding,
+                cx,
+                div().w_full().flex().justify_center().child(
+                    div()
+                        .w_full()
+                        .when(layout.is_desktop(), |this| this.max_w(px(360.)))
+                        .child(if is_done {
+                            Button::new("progress-done")
+                                .primary()
+                                .w_full()
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    if let Some(root) = &this.root {
+                                        let _ = root.update(cx, |this, cx| {
+                                            this.go_back_or_navigate(routes::HOME, cx);
+                                        });
+                                    } else {
+                                        NavigationRegistry::for_window(window, cx).update(
+                                            cx,
+                                            |navigation, cx| {
+                                                navigation.go_back_or_navigate(routes::HOME, cx);
+                                            },
+                                        );
+                                    }
+                                    window.refresh();
+                                }))
+                                .child("完成")
+                        } else {
+                            Button::new("progress-cancel")
+                                .with_variant(gpui_component::button::ButtonVariant::Danger)
+                                .outline()
+                                .w_full()
+                                .on_click(cx.listener(|_this, _event, window, _cx| {
+                                    crate::core::send_cancel_events::request_send_cancel();
+                                    window.refresh();
+                                }))
+                                .child("取消")
+                        }),
+                ),
+            ))
     }
 }
 

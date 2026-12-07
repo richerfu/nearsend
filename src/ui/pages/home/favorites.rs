@@ -5,6 +5,8 @@ use crate::ui::theme::{radius, spacing};
 
 impl HomePage {
     pub(super) fn open_favorites_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let favorites = self.send_state.favorite_list_sorted();
         let home_entity = cx.entity();
         let dialog_nonce = uuid::Uuid::new_v4().to_string();
@@ -173,7 +175,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("收藏夹"))
                 .overlay(true)
-                .w(px(360.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()
@@ -233,6 +235,8 @@ impl HomePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder("设备名称（可选）"));
         let ip_input = cx.new(|cx| InputState::new(window, cx).placeholder("IP 地址"));
         let port_input = cx.new(|cx| InputState::new(window, cx).placeholder("端口（默认 53317）"));
@@ -274,7 +278,7 @@ impl HomePage {
                     "添加收藏设备"
                 }))
                 .overlay(true)
-                .w(px(360.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()
@@ -464,6 +468,8 @@ impl HomePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let home_entity = cx.entity();
         window.open_dialog(cx, move |dialog, _window, _cx| {
             let home_for_ok = home_entity.clone();
@@ -478,7 +484,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("确认添加收藏"))
                 .overlay(true)
-                .w(px(360.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()

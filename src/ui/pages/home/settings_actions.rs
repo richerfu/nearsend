@@ -10,6 +10,8 @@ impl HomePage {
     /// Opens a dialog with a multiline text input for sending text messages.
     /// Matches LocalSend's MessageInputDialog behavior.
     pub(super) fn open_text_input_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let input_state = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 5)
@@ -27,7 +29,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("发送文本"))
                 .overlay(true)
-                .w(px(340.))
+                .w(dialog_width)
                 .child(
                     div()
                         .w_full()
@@ -734,6 +736,8 @@ impl HomePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(380.0);
         let input_state =
             cx.new(|cx| InputState::new(window, cx).placeholder("每行一个规则：192.168.1.*"));
         let current = self.settings_state.network_filters.join("\n");
@@ -747,7 +751,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("网络接口过滤规则"))
                 .overlay(true)
-                .w(px(380.))
+                .w(dialog_width)
                 .child(
                     div()
                         .w_full()
@@ -834,6 +838,8 @@ impl HomePage {
         let label_selected = mode == AddressInputMode::Label;
         let ip_selected = mode == AddressInputMode::IpAddress;
 
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         window.open_dialog(cx, move |dialog, _window, cx| {
             let ip_for_ok = ip_input_state.clone();
             let home_for_ok = home_entity.clone();
@@ -844,7 +850,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("输入地址"))
                 .overlay(true)
-                .w(px(340.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()

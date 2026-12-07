@@ -205,6 +205,8 @@ impl HomePage {
     }
 
     pub(super) fn open_add_content_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let home_entity = cx.entity();
         window.open_dialog(cx, move |dialog, _window, cx| {
             let home_file = home_entity.clone();
@@ -214,7 +216,7 @@ impl HomePage {
             dialog
                 .title(dialog_title("添加内容"))
                 .overlay(true)
-                .w(px(340.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()
@@ -225,64 +227,78 @@ impl HomePage {
                                 .text_color(cx.theme().muted_foreground)
                                 .child("选择要加入的内容类型"),
                         )
-                        .child(content_picker_grid([
-                            content_picker_tile(
-                                "add-file",
-                                paths::FILE,
-                                "文件",
-                                cx,
-                                move |_event, window, cx| {
-                                    window.close_dialog(cx);
-                                    home_file.update(cx, |this, cx| {
-                                        this.handle_pick_content(SendContentType::File, window, cx);
-                                    });
-                                },
-                            ),
-                            content_picker_tile(
-                                "add-folder",
-                                paths::FOLDER,
-                                "文件夹",
-                                cx,
-                                move |_event, window, cx| {
-                                    window.close_dialog(cx);
-                                    home_folder.update(cx, |this, cx| {
-                                        this.handle_pick_content(
-                                            SendContentType::Folder,
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                },
-                            ),
-                            content_picker_tile(
-                                "add-text",
-                                paths::BOOK_OPEN,
-                                "文本",
-                                cx,
-                                move |_event, window, cx| {
-                                    window.close_dialog(cx);
-                                    home_text.update(cx, |this, cx| {
-                                        this.handle_pick_content(SendContentType::Text, window, cx);
-                                    });
-                                },
-                            ),
-                            content_picker_tile(
-                                "add-clipboard",
-                                paths::COPY,
-                                "剪贴板",
-                                cx,
-                                move |_event, window, cx| {
-                                    window.close_dialog(cx);
-                                    home_clipboard.update(cx, |this, cx| {
-                                        this.handle_pick_content(
-                                            SendContentType::Media,
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                },
-                            ),
-                        ])),
+                        .child(content_picker_grid(
+                            [
+                                Some(content_picker_tile(
+                                    "add-file",
+                                    paths::FILE,
+                                    "文件",
+                                    cx,
+                                    move |_event, window, cx| {
+                                        window.close_dialog(cx);
+                                        home_file.update(cx, |this, cx| {
+                                            this.handle_pick_content(
+                                                SendContentType::File,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    },
+                                )),
+                                crate::ui::responsive::show_directory_picker_ui().then(|| {
+                                    content_picker_tile(
+                                        "add-folder",
+                                        paths::FOLDER,
+                                        "文件夹",
+                                        cx,
+                                        move |_event, window, cx| {
+                                            window.close_dialog(cx);
+                                            home_folder.update(cx, |this, cx| {
+                                                this.handle_pick_content(
+                                                    SendContentType::Folder,
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                        },
+                                    )
+                                }),
+                                Some(content_picker_tile(
+                                    "add-text",
+                                    paths::BOOK_OPEN,
+                                    "文本",
+                                    cx,
+                                    move |_event, window, cx| {
+                                        window.close_dialog(cx);
+                                        home_text.update(cx, |this, cx| {
+                                            this.handle_pick_content(
+                                                SendContentType::Text,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    },
+                                )),
+                                Some(content_picker_tile(
+                                    "add-clipboard",
+                                    paths::COPY,
+                                    "剪贴板",
+                                    cx,
+                                    move |_event, window, cx| {
+                                        window.close_dialog(cx);
+                                        home_clipboard.update(cx, |this, cx| {
+                                            this.handle_pick_content(
+                                                SendContentType::Media,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    },
+                                )),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        )),
                 )
                 .footer(Self::build_close_footer("add-content", "关闭"))
                 .button_props(gpui_component::dialog::DialogButtonProps::default().ok_text("关闭"))

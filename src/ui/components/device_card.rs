@@ -1,5 +1,6 @@
 use crate::ui::components::{device_badge::DeviceBadge, progress_bar::ProgressBar};
 use crate::ui::icons::{app_icon, paths};
+use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::theme::{radius, sizing, spacing};
 use gpui::{div, prelude::*, px, Window};
 use gpui_component::{
@@ -100,7 +101,9 @@ fn device_type_icon_path(device_type: &Option<DeviceType>) -> &'static str {
 }
 
 impl gpui::RenderOnce for DeviceCard {
-    fn render(self, _window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let layout = ResponsiveLayout::current(window, cx);
+        let is_pc = layout.is_pointer_desktop();
         let device = self.device.clone();
         let on_select = self.on_select.clone();
         let on_favorite_tap = self.on_favorite_tap.clone();
@@ -114,6 +117,8 @@ impl gpui::RenderOnce for DeviceCard {
         let info = self.info.clone();
         let progress = self.progress;
         let icon_path = device_type_icon_path(&device.device_type);
+        let hover_bg = cx.theme().muted.opacity(0.45);
+        let hover_border = cx.theme().primary.opacity(0.45);
 
         let subtitle = if let Some(ref info_text) = info {
             div()
@@ -149,22 +154,28 @@ impl gpui::RenderOnce for DeviceCard {
                 .into_any_element()
         };
 
+        let icon_box = if is_pc { px(38.) } else { px(42.) };
+        let card_padding = if is_pc { px(12.) } else { sizing::CARD_PADDING };
+
         div()
+            .w_full()
             .bg(cx.theme().background)
             .border_1()
-            .border_color(cx.theme().border.opacity(0.8))
-            .rounded(radius::LG)
-            .p(sizing::CARD_PADDING)
+            .border_color(cx.theme().border.opacity(0.82))
+            .rounded(layout.card_radius())
+            .p(card_padding)
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_bg).border_color(hover_border))
             .child(
                 h_flex()
                     .items_center()
-                    .gap(spacing::MD)
+                    .gap(if is_pc { px(12.) } else { spacing::MD })
                     .w_full()
                     .child(
                         div()
-                            .w(px(42.))
-                            .h(px(42.))
-                            .rounded(radius::MD)
+                            .w(icon_box)
+                            .h(icon_box)
+                            .rounded(if is_pc { radius::SM } else { radius::MD })
                             .bg(cx.theme().muted)
                             .flex()
                             .items_center()
@@ -174,7 +185,7 @@ impl gpui::RenderOnce for DeviceCard {
                     )
                     .child(
                         v_flex()
-                            .gap(px(4.))
+                            .gap(px(5.))
                             .flex_1()
                             .min_w(px(0.))
                             .child(
@@ -192,8 +203,8 @@ impl gpui::RenderOnce for DeviceCard {
                     .child(if on_favorite_tap.is_some() || on_select.is_some() {
                         Button::new(format!("favorite-{}", device.token))
                             .ghost()
-                            .h(sizing::TOUCH)
-                            .w(sizing::TOUCH)
+                            .h(if is_pc { px(36.) } else { sizing::ICON_BUTTON })
+                            .w(if is_pc { px(36.) } else { sizing::ICON_BUTTON })
                             .p(px(0.))
                             .rounded_full()
                             .on_click(move |_event, window, cx| {

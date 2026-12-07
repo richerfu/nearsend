@@ -1,12 +1,16 @@
 //! Settings tab: general, receive, send, network, other (uses ui/pages state types).
 
 use super::{ColorMode, HomePage, NetworkFilterMode, SendMode, ThemeMode};
+use crate::ui::components::chrome::{page_canvas_bg, tab_header};
 use crate::ui::components::logo::Logo;
 use crate::ui::components::switch::Switch;
 use crate::ui::icons::{app_icon, paths};
-use crate::ui::responsive::ResponsiveLayout;
+use crate::ui::responsive::{
+    current_layout_preference, set_layout_preference, show_directory_picker_ui, LayoutPreference,
+    ResponsiveLayout,
+};
 use crate::ui::routes;
-use crate::ui::theme::{radius, spacing};
+use crate::ui::theme::spacing;
 use gpui::{
     div, percentage, prelude::*, px, Animation, AnimationExt as _, AnyElement, Context,
     Transformation, Window,
@@ -41,6 +45,7 @@ const NETWORK_FILTER_OPTIONS: &[&str] = &["全部", "白名单", "黑名单"];
 /// Renders a settings section card with a title and a list of child entries.
 fn render_settings_section(
     title: &str,
+    layout: ResponsiveLayout,
     cx: &mut Context<HomePage>,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -51,7 +56,7 @@ fn render_settings_section(
                 div()
                     .h(px(1.))
                     .ml(px(4.))
-                    .bg(cx.theme().border.opacity(0.7)),
+                    .bg(cx.theme().border.opacity(0.65)),
             );
         }
         inner = inner.child(child);
@@ -72,8 +77,8 @@ fn render_settings_section(
                 .w_full()
                 .bg(cx.theme().background)
                 .border_1()
-                .border_color(cx.theme().border.opacity(0.75))
-                .rounded(radius::LG)
+                .border_color(cx.theme().border.opacity(0.82))
+                .rounded(layout.card_radius())
                 .px(px(14.))
                 .py(px(4.))
                 .child(inner),
@@ -98,12 +103,17 @@ fn settings_chevron(cx: &mut Context<HomePage>) -> impl IntoElement {
     )
 }
 
-fn settings_row() -> gpui::Div {
+fn settings_row(layout: ResponsiveLayout) -> gpui::Div {
+    let min_h = if layout.is_pointer_desktop() {
+        px(44.)
+    } else {
+        px(48.)
+    };
     h_flex()
         .w_full()
         .items_center()
-        .min_h(px(48.))
-        .py(px(8.))
+        .min_h(min_h)
+        .py(px(6.))
         .gap(px(12.))
 }
 
@@ -139,6 +149,7 @@ fn render_boolean_entry(
     label: &str,
     value: bool,
     id: &str,
+    layout: ResponsiveLayout,
     cx: &mut Context<HomePage>,
     on_toggle: impl Fn(&mut HomePage, &mut Context<HomePage>) + 'static,
 ) -> AnyElement {
@@ -147,7 +158,12 @@ fn render_boolean_entry(
     let on_toggle = Rc::new(on_toggle);
     let on_toggle_row = on_toggle.clone();
     let on_toggle_switch = on_toggle;
-    settings_row()
+    let label_min_h = if layout.is_pointer_desktop() {
+        px(44.)
+    } else {
+        px(48.)
+    };
+    settings_row(layout)
         .id(id.to_string())
         .cursor_pointer()
         .py_0()
@@ -158,10 +174,10 @@ fn render_boolean_entry(
                 .id(format!("{id}-label"))
                 .flex_1()
                 .min_w(px(0.))
-                .min_h(px(48.))
+                .min_h(label_min_h)
                 .flex()
                 .items_center()
-                .py(px(8.))
+                .py(px(6.))
                 .pr(px(12.))
                 .on_click(cx.listener(move |this, _ev, _win, cx| {
                     on_toggle_row(this, cx);
@@ -188,10 +204,11 @@ fn render_boolean_entry(
 fn render_nav_entry(
     label: &str,
     id: &str,
+    layout: ResponsiveLayout,
     cx: &mut Context<HomePage>,
     on_click: impl Fn(&mut HomePage, &mut Window, &mut Context<HomePage>) + 'static,
 ) -> AnyElement {
-    settings_row()
+    settings_row(layout)
         .id(id.to_string())
         .cursor_pointer()
         .on_click(cx.listener(move |this, _ev, window, cx| {
@@ -207,10 +224,16 @@ fn render_value_entry(
     label: &str,
     value: &str,
     id: &str,
+    layout: ResponsiveLayout,
     cx: &mut Context<HomePage>,
     on_click: impl Fn(&mut HomePage, &mut Window, &mut Context<HomePage>) + 'static,
 ) -> AnyElement {
-    settings_row()
+    let value_max_w = if layout.is_desktop() {
+        px(240.)
+    } else {
+        px(168.)
+    };
+    settings_row(layout)
         .id(id.to_string())
         .cursor_pointer()
         .on_click(cx.listener(move |this, _ev, window, cx| {
@@ -219,7 +242,7 @@ fn render_value_entry(
         .child(settings_label(label, cx))
         .child(
             div()
-                .max_w(px(168.))
+                .max_w(value_max_w)
                 .overflow_hidden()
                 .truncate()
                 .text_sm()
@@ -255,8 +278,8 @@ pub fn render_settings_content(
     window: &mut Window,
     cx: &mut Context<HomePage>,
 ) -> AnyElement {
-    let layout = ResponsiveLayout::current(window, cx);
-    let desktop = layout.is_desktop();
+    let layout = ResponsiveLayout::current_with_sidebar(window, app.sidebar_collapsed, cx);
+    let two_column = layout.is_two_column();
     let advanced = app.settings_state.advanced;
     let animations = app.settings_state.animations;
     let server_running = app.settings_state.server_running;
@@ -269,7 +292,7 @@ pub fn render_settings_content(
     let quick_save_favorites = app.settings_state.quick_save_favorites;
     let auto_finish = app.settings_state.auto_finish;
     let save_to_history = app.settings_state.save_to_history;
-    let supports_save_directory = crate::platform::file_picker::is_directory_picker_supported();
+    let supports_save_directory = show_directory_picker_ui();
     let save_directory = app
         .settings_state
         .destination
@@ -283,6 +306,7 @@ pub fn render_settings_content(
         "主题",
         app.settings_state.theme_mode.label(),
         "select-theme-mode",
+        layout,
         cx,
         |this, window, cx| {
             this.open_settings_choice_dialog(
@@ -307,6 +331,7 @@ pub fn render_settings_content(
         "配色",
         app.settings_state.color_mode.label(),
         "select-color-mode",
+        layout,
         cx,
         |this, window, cx| {
             this.open_settings_choice_dialog(
@@ -332,7 +357,7 @@ pub fn render_settings_content(
     if app.settings_state.color_mode == ColorMode::Custom {
         let seed = app.settings_state.theme().seed();
         appearance_children.push(
-            settings_row()
+            settings_row(layout)
                 .id("edit-theme-color")
                 .cursor_pointer()
                 .on_click(
@@ -367,7 +392,31 @@ pub fn render_settings_content(
                 .into_any_element(),
         );
     }
-    let appearance = render_settings_section("外观", cx, appearance_children);
+    if advanced {
+        let layout_pref = current_layout_preference();
+        appearance_children.push(render_value_entry(
+            "界面形态",
+            layout_pref.label(),
+            "select-layout-preference",
+            layout,
+            cx,
+            |this, window, cx| {
+                let selected = current_layout_preference().label();
+                this.open_settings_choice_dialog(
+                    "界面形态",
+                    LayoutPreference::OPTIONS,
+                    selected,
+                    window,
+                    cx,
+                    |_this, value, cx| {
+                        set_layout_preference(LayoutPreference::from_label(value));
+                        cx.notify();
+                    },
+                );
+            },
+        ));
+    }
+    let appearance = render_settings_section("外观", layout, cx, appearance_children);
 
     // -- Receive section --
     let require_pin = app.settings_state.require_pin;
@@ -380,6 +429,7 @@ pub fn render_settings_content(
         "接收需要 PIN",
         require_pin,
         "toggle-require-pin",
+        layout,
         cx,
         |this, cx| {
             this.settings_state.require_pin = !this.settings_state.require_pin;
@@ -391,6 +441,7 @@ pub fn render_settings_content(
         "接收 PIN",
         &masked_pin,
         "receive-pin-input",
+        layout,
         cx,
         |this, window, cx| {
             this.open_receive_pin_dialog(window, cx);
@@ -400,6 +451,7 @@ pub fn render_settings_content(
         "自动接受(全部)",
         quick_save,
         "toggle-quick-save",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.quick_save = !this.settings_state.quick_save;
@@ -416,6 +468,7 @@ pub fn render_settings_content(
         "自动接受(仅收藏夹)",
         quick_save_favorites,
         "toggle-quick-save-favorites",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.quick_save_favorites = !this.settings_state.quick_save_favorites;
@@ -432,6 +485,7 @@ pub fn render_settings_content(
         "自动完成",
         auto_finish,
         "toggle-auto-finish",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.auto_finish = !this.settings_state.auto_finish;
@@ -442,6 +496,7 @@ pub fn render_settings_content(
         "保存到历史",
         save_to_history,
         "toggle-save-to-history",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.save_to_history = !this.settings_state.save_to_history;
@@ -460,6 +515,7 @@ pub fn render_settings_content(
             "保存目录",
             &save_directory,
             "receive-save-directory",
+            layout,
             cx,
             |this, window, cx| {
                 this.pick_receive_destination(window, cx);
@@ -469,13 +525,14 @@ pub fn render_settings_content(
     if require_pin {
         receive_children.push(r2);
     }
-    let receive = render_settings_section("接收", cx, receive_children);
+    let receive = render_settings_section("接收", layout, cx, receive_children);
 
     // -- Send section (align with LocalSend advanced settings) --
     let send_mode = render_value_entry(
         "默认发送模式",
         HomePage::send_mode_setting_label(app.settings_state.send_mode_default),
         "select-send-mode-default",
+        layout,
         cx,
         |this, window, cx| {
             let selected = HomePage::send_mode_setting_label(this.settings_state.send_mode_default)
@@ -501,6 +558,7 @@ pub fn render_settings_content(
         "分享链接自动接受",
         share_link_auto_accept,
         "toggle-share-link-auto-accept",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.share_via_link_auto_accept =
@@ -508,7 +566,7 @@ pub fn render_settings_content(
             this.persist_settings();
         },
     );
-    let send = render_settings_section("发送", cx, vec![send_mode, share_link]);
+    let send = render_settings_section("发送", layout, cx, vec![send_mode, share_link]);
 
     // -- Network section --
     let server_status = if !server_running {
@@ -519,7 +577,7 @@ pub fn render_settings_content(
         "运行中"
     };
     let can_pause = server_running && !server_paused;
-    let server_controls = settings_row()
+    let server_controls = settings_row(layout)
         .child(settings_label("服务器", cx))
         .child(
             div()
@@ -590,6 +648,7 @@ pub fn render_settings_content(
         "别名",
         &server_alias,
         "alias-input",
+        layout,
         cx,
         |this, window, cx| {
             this.open_server_alias_dialog(window, cx);
@@ -599,6 +658,7 @@ pub fn render_settings_content(
         "端口",
         &server_port.to_string(),
         "port-input",
+        layout,
         cx,
         |this, window, cx| {
             this.open_server_port_dialog(window, cx);
@@ -610,6 +670,7 @@ pub fn render_settings_content(
             "设备类型",
             device_type_display(&app.settings_state.device_type),
             "select-device-type",
+            layout,
             cx,
             |this, window, cx| {
                 let selected = device_type_display(&this.settings_state.device_type).to_string();
@@ -632,6 +693,7 @@ pub fn render_settings_content(
             "设备型号",
             device_model_display(&app.settings_state.device_model),
             "select-device-model",
+            layout,
             cx,
             |this, window, cx| {
                 let selected = device_model_display(&this.settings_state.device_model).to_string();
@@ -661,6 +723,7 @@ pub fn render_settings_content(
             "加密",
             app.settings_state.encryption,
             "toggle-encryption",
+            layout,
             cx,
             |this, cx| {
                 this.settings_state.encryption = !this.settings_state.encryption;
@@ -673,6 +736,7 @@ pub fn render_settings_content(
             "发现超时(ms)",
             &app.settings_state.discovery_timeout.to_string(),
             "discovery-timeout",
+            layout,
             cx,
             |this, window, cx| {
                 this.open_discovery_timeout_dialog(window, cx);
@@ -688,6 +752,7 @@ pub fn render_settings_content(
             "发现目标网段",
             &discovery_target_subnets_label,
             "discovery-target-subnets",
+            layout,
             cx,
             |this, window, cx| {
                 this.open_discovery_target_subnets_dialog(window, cx);
@@ -697,6 +762,7 @@ pub fn render_settings_content(
             "组播地址",
             &app.settings_state.multicast_group,
             "multicast-group",
+            layout,
             cx,
             |this, window, cx| {
                 this.open_multicast_group_dialog(window, cx);
@@ -706,6 +772,7 @@ pub fn render_settings_content(
             "网络接口模式",
             network_filter_mode_label(app.settings_state.network_filter_mode),
             "select-network-mode",
+            layout,
             cx,
             |this, window, cx| {
                 let selected =
@@ -732,6 +799,7 @@ pub fn render_settings_content(
         let n5 = render_nav_entry(
             "网络接口规则",
             "network-rules",
+            layout,
             cx,
             |this, window, cx| {
                 this.open_network_filters_dialog(window, cx);
@@ -746,43 +814,51 @@ pub fn render_settings_content(
         network_children.push(n4);
         network_children.push(n5);
     }
-    let network = render_settings_section("网络", cx, network_children);
+    let network = render_settings_section("网络", layout, cx, network_children);
 
-    let o1 = render_nav_entry("关于", "about", cx, |this, _window, cx| {
+    let o1 = render_nav_entry("关于", "about", layout, cx, |this, _window, cx| {
         this.navigate_to(routes::SETTINGS_ABOUT, cx);
     });
-    let o2 = render_nav_entry("支持", "donate", cx, |this, _window, cx| {
+    let o2 = render_nav_entry("支持", "donate", layout, cx, |this, _window, cx| {
         this.navigate_to(routes::SETTINGS_DONATE, cx);
     });
     let o3 = render_nav_entry(
         "开源协议",
         "open-source-licenses",
+        layout,
         cx,
         |this, _window, cx| {
             this.navigate_to(routes::SETTINGS_OPEN_SOURCE_LICENSES, cx);
         },
     );
-    let o4 = render_nav_entry("更新日志", "changelog", cx, |this, _window, cx| {
-        this.navigate_to(routes::SETTINGS_CHANGELOG, cx);
-    });
+    let o4 = render_nav_entry(
+        "更新日志",
+        "changelog",
+        layout,
+        cx,
+        |this, _window, cx| {
+            this.navigate_to(routes::SETTINGS_CHANGELOG, cx);
+        },
+    );
     let advanced_entry = render_boolean_entry(
         "高级设置",
         advanced,
         "toggle-advanced-settings",
+        layout,
         cx,
         |this, _cx| {
             this.settings_state.advanced = !this.settings_state.advanced;
             this.persist_settings();
         },
     );
-    let other = render_settings_section("其他", cx, vec![o1, o2, o3, o4, advanced_entry]);
+    let other = render_settings_section("其他", layout, cx, vec![o1, o2, o3, o4, advanced_entry]);
 
     // -- About section --
     let about = v_flex()
         .gap(px(2.))
         .items_center()
         .pt(px(4.))
-        .pb(px(8.))
+        .pb(px(12.))
         .child(Logo::new().size(56.).with_text(true))
         .child(
             div()
@@ -797,19 +873,19 @@ pub fn render_settings_content(
         .into_any_element();
 
     // -- Assemble page --
-    let content = if desktop {
+    let content = if two_column {
         v_flex()
             .w_full()
-            .max_w(layout.content_width)
+            .max_w(px(1080.))
             .mx_auto()
             .px(layout.page_padding)
-            .py(px(24.))
-            .gap(spacing::MD)
+            .py(px(20.))
+            .gap(px(20.))
             .child(
                 h_flex()
                     .w_full()
                     .items_start()
-                    .gap(spacing::MD)
+                    .gap(px(20.))
                     .child(
                         v_flex()
                             .flex_1()
@@ -833,9 +909,10 @@ pub fn render_settings_content(
     } else {
         v_flex()
             .w_full()
+            .max_w(layout.content_max_width(720.))
+            .mx_auto()
             .px(layout.page_padding)
-            .pt(px(12.))
-            .pb(px(12.))
+            .py(px(16.))
             .gap(spacing::MD)
             .child(appearance)
             .child(receive)
@@ -846,13 +923,19 @@ pub fn render_settings_content(
             .into_any_element()
     };
 
-    div()
-        .id("settings-scroll")
+    v_flex()
         .size_full()
-        .w_full()
-        .bg(cx.theme().muted.opacity(0.45))
-        .overflow_y_scroll()
-        .lock_scroll_axis()
-        .child(content)
+        .bg(page_canvas_bg(cx))
+        .child(tab_header("设置", None, div(), layout, cx))
+        .child(
+            div()
+                .id("settings-scroll")
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .overflow_y_scroll()
+                .lock_scroll_axis()
+                .child(content),
+        )
         .into_any_element()
 }

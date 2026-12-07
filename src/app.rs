@@ -64,18 +64,6 @@ impl AppRoot {
         pathname.is_empty() || pathname == routes::HOME
     }
 
-    fn uses_muted_page_background(pathname: &str) -> bool {
-        matches!(
-            pathname,
-            routes::RECEIVE_HISTORY
-                | routes::SETTINGS_ABOUT
-                | routes::SETTINGS_CHANGELOG
-                | routes::SETTINGS_DONATE
-                | routes::SETTINGS_OPEN_SOURCE_LICENSES
-                | routes::SEND_FILES
-        )
-    }
-
     pub fn new(
         cx: &mut Context<Self>,
         navigation: Entity<NavigationState>,
@@ -392,12 +380,10 @@ impl gpui::Render for AppRoot {
             }));
 
         let insets = crate::ui::safe_area::current(cx);
-        let pathname = self.navigation.read(cx).pathname();
-        let page_background = if Self::uses_muted_page_background(pathname.as_ref()) {
-            cx.theme().muted.opacity(0.45)
-        } else {
-            cx.theme().background
-        };
+        // Every routed page renders a top header bar (and bottom tab/action bar)
+        // on `theme.background`, so keeping the root safe-area chrome on
+        // `theme.background` avoids color seams next to system bars.
+        let page_background = cx.theme().background;
 
         v_flex()
             .relative()

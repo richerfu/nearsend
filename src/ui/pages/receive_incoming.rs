@@ -1,11 +1,13 @@
 use crate::state::{
     app_state::AppState, receive_inbox_state::ReceiveInboxState, transfer_state::TransferDirection,
 };
+use crate::ui::components::chrome::{
+    back_icon_button, bottom_action_bar, page_canvas_bg, page_header,
+};
 use crate::ui::icons::{app_icon, loading_icon, paths};
 use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::router_history::NavigationRegistry;
 use crate::ui::routes;
-use crate::ui::theme::radius;
 use gpui::{div, hsla, prelude::*, px, Context, Entity, Window};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
@@ -265,9 +267,52 @@ impl gpui::Render for ReceiveIncomingPage {
         let status_is_loading =
             !show_cancelled && !is_completed && message_content.is_none() && decision_submitted;
 
+        let header_title = if message_content.is_some() {
+            "消息详情"
+        } else if direction == TransferDirection::Send {
+            "传输详情"
+        } else {
+            "接收传输"
+        };
+
         v_flex()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(page_canvas_bg(cx))
+            .child(page_header(
+                header_title,
+                back_icon_button("receive-incoming-back", cx, |this, window, cx| {
+                    if let Some(active) = this.inbox_state.read(cx).active.as_ref() {
+                        if !active.completed && !active.cancelled && !active.is_message_only {
+                            if !active.decision_submitted {
+                                crate::core::receive_events::submit_incoming_decision(
+                                    active.session_id.clone(),
+                                    crate::core::receive_events::IncomingTransferDecision::Decline,
+                                );
+                            } else {
+                                crate::core::receive_events::request_incoming_cancel(
+                                    active.session_id.clone(),
+                                );
+                            }
+                        }
+                    }
+                    this.inbox_state.update(cx, |s, state_cx| {
+                        s.clear();
+                        state_cx.notify();
+                    });
+                    if let Some(root) = &this.root {
+                        let _ = root.update(cx, |this, cx| {
+                            this.go_back_or_navigate(routes::HOME, cx);
+                        });
+                    } else {
+                        NavigationRegistry::for_window(window, cx).update(cx, |navigation, cx| {
+                            navigation.go_back_or_navigate(routes::HOME, cx);
+                        });
+                    }
+                    window.refresh();
+                }),
+                div(),
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -362,11 +407,10 @@ impl gpui::Render for ReceiveIncomingPage {
                                 div()
                                     .w_full()
                                     .mt(px(8.))
-                                    .rounded(radius::LG)
+                                    .rounded(layout.card_radius())
                                     .border_1()
-                                    .border_color(cx.theme().border.opacity(0.78))
+                                    .border_color(cx.theme().border.opacity(0.82))
                                     .bg(cx.theme().background)
-                                    .shadow_sm()
                                     .p(px(16.))
                                     .child(
                                         v_flex()
@@ -708,161 +752,175 @@ impl gpui::Render for ReceiveIncomingPage {
                     .as_ref()
                     .map(|s| s.selected_file_ids.clone())
                     .unwrap_or_default();
-                this.child(
+                this.child(bottom_action_bar(
+                    content_width,
+                    layout.page_padding,
+                    cx,
                     h_flex()
                         .w_full()
-                        .flex_none()
-                        .max_w(content_width)
-                        .mx_auto()
-                        .px(layout.page_padding)
-                        .pt(px(14.))
-                        .pb(px(26.))
-                        .gap(px(12.))
-                        .border_t_1()
-                        .border_color(cx.theme().border.opacity(0.72))
-                        .bg(cx.theme().background)
+                        .justify_center()
                         .child(
-                            Button::new("receive-incoming-decline")
-                                .outline()
-                                .flex_1()
-                                .h(px(48.))
-                                .rounded_md()
-                                .child("拒绝")
-                                .on_click(cx.listener(move |this, _e, window, cx| {
-                                    crate::core::receive_events::submit_incoming_decision(
-                                        session_id_for_decline.clone(),
-                                        crate::core::receive_events::IncomingTransferDecision::Decline,
-                                    );
-                                    this.inbox_state.update(cx, |s, state_cx| {
-                                        s.clear();
-                                        state_cx.notify();
-                                    });
-                                    if let Some(root) = &this.root {
-                                        let _ = root.update(cx, |this, cx| {
-                                            this.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    } else {
-                                        NavigationRegistry::for_window(window, cx).update(cx, |navigation, cx| {
-                                            navigation.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    }
-                                    window.refresh();
-                                })),
-                        )
-                        .child(
-                            Button::new("receive-incoming-accept")
-                                .primary()
-                                .flex_1()
-                                .h(px(48.))
-                                .rounded_md()
-                                .child("接受")
-                                .on_click(cx.listener(move |this, _e, window, cx| {
-                                    crate::core::receive_events::submit_incoming_decision(
-                                        session_id_for_accept.clone(),
-                                        crate::core::receive_events::IncomingTransferDecision::AcceptSelected(
-                                            selected_ids_for_accept.clone(),
-                                        ),
-                                    );
-                                    this.inbox_state
-                                        .update(cx, |state, state_cx| {
-                                            state.mark_decision_submitted();
-                                            state_cx.notify();
-                                        });
-                                    window.refresh();
-                                })),
+                            h_flex()
+                                .w_full()
+                                .when(layout.is_desktop(), |this| this.max_w(px(460.)))
+                                .gap(px(12.))
+                                .child(
+                                    Button::new("receive-incoming-decline")
+                                        .outline()
+                                        .flex_1()
+                                        .h(px(44.))
+                                        .rounded_md()
+                                        .child("拒绝")
+                                        .on_click(cx.listener(move |this, _e, window, cx| {
+                                            crate::core::receive_events::submit_incoming_decision(
+                                                session_id_for_decline.clone(),
+                                                crate::core::receive_events::IncomingTransferDecision::Decline,
+                                            );
+                                            this.inbox_state.update(cx, |s, state_cx| {
+                                                s.clear();
+                                                state_cx.notify();
+                                            });
+                                            if let Some(root) = &this.root {
+                                                let _ = root.update(cx, |this, cx| {
+                                                    this.go_back_or_navigate(routes::HOME, cx);
+                                                });
+                                            } else {
+                                                NavigationRegistry::for_window(window, cx).update(
+                                                    cx,
+                                                    |navigation, cx| {
+                                                        navigation
+                                                            .go_back_or_navigate(routes::HOME, cx);
+                                                    },
+                                                );
+                                            }
+                                            window.refresh();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("receive-incoming-accept")
+                                        .primary()
+                                        .flex_1()
+                                        .h(px(44.))
+                                        .rounded_md()
+                                        .child("接受")
+                                        .on_click(cx.listener(move |this, _e, window, cx| {
+                                            crate::core::receive_events::submit_incoming_decision(
+                                                session_id_for_accept.clone(),
+                                                crate::core::receive_events::IncomingTransferDecision::AcceptSelected(
+                                                    selected_ids_for_accept.clone(),
+                                                ),
+                                            );
+                                            this.inbox_state.update(cx, |state, state_cx| {
+                                                state.mark_decision_submitted();
+                                                state_cx.notify();
+                                            });
+                                            window.refresh();
+                                        })),
+                                ),
                         ),
-                )
+                ))
             })
             .when(show_receiving_actions, |this| {
                 let session_id_for_cancel = active_session_id.clone().unwrap_or_default();
-                this.child(
+                this.child(bottom_action_bar(
+                    content_width,
+                    layout.page_padding,
+                    cx,
                     h_flex()
                         .w_full()
-                        .flex_none()
-                        .max_w(content_width)
-                        .mx_auto()
                         .justify_center()
-                        .px(layout.page_padding)
-                        .pt(px(14.))
-                        .pb(px(26.))
-                        .border_t_1()
-                        .border_color(cx.theme().border.opacity(0.72))
-                        .bg(cx.theme().background)
                         .child(
-                            Button::new("receive-incoming-cancel")
-                                .outline()
-                                .h(px(48.))
-                                .px(px(42.))
-                                .rounded_md()
-                                .child("取消接收")
-                                .on_click(cx.listener(move |this, _e, window, cx| {
-                                    crate::core::receive_events::request_incoming_cancel(
-                                        session_id_for_cancel.clone(),
-                                    );
-                                    this.inbox_state.update(cx, |state, state_cx| {
-                                        state.clear();
-                                        state_cx.notify();
-                                    });
-                                    if let Some(root) = &this.root {
-                                        let _ = root.update(cx, |this, cx| {
-                                            this.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    } else {
-                                        NavigationRegistry::for_window(window, cx).update(cx, |navigation, cx| {
-                                            navigation.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    }
-                                    window.refresh();
-                                })),
+                            div()
+                                .w_full()
+                                .when(layout.is_desktop(), |this| this.max_w(px(320.)))
+                                .child(
+                                    Button::new("receive-incoming-cancel")
+                                        .outline()
+                                        .w_full()
+                                        .h(px(44.))
+                                        .rounded_md()
+                                        .child("取消接收")
+                                        .on_click(cx.listener(move |this, _e, window, cx| {
+                                            crate::core::receive_events::request_incoming_cancel(
+                                                session_id_for_cancel.clone(),
+                                            );
+                                            this.inbox_state.update(cx, |state, state_cx| {
+                                                state.clear();
+                                                state_cx.notify();
+                                            });
+                                            if let Some(root) = &this.root {
+                                                let _ = root.update(cx, |this, cx| {
+                                                    this.go_back_or_navigate(routes::HOME, cx);
+                                                });
+                                            } else {
+                                                NavigationRegistry::for_window(window, cx).update(
+                                                    cx,
+                                                    |navigation, cx| {
+                                                        navigation
+                                                            .go_back_or_navigate(routes::HOME, cx);
+                                                    },
+                                                );
+                                            }
+                                            window.refresh();
+                                        })),
+                                ),
                         ),
-                )
+                ))
             })
             .when(!show_waiting_actions && !show_receiving_actions, |this| {
-                this.child(
+                this.child(bottom_action_bar(
+                    content_width,
+                    layout.page_padding,
+                    cx,
                     h_flex()
                         .w_full()
-                        .flex_none()
-                        .max_w(content_width)
-                        .mx_auto()
                         .justify_center()
-                        .px(layout.page_padding)
-                        .pt(px(14.))
-                        .pb(px(26.))
-                        .border_t_1()
-                        .border_color(cx.theme().border.opacity(0.72))
-                        .bg(cx.theme().background)
                         .child(
-                            Button::new("receive-incoming-close")
-                                .primary()
-                                .h(px(48.))
-                                .px(px(42.))
-                                .rounded_md()
-                                .child(if is_completed { "完成" } else { "关闭" })
-                                .on_click(cx.listener(move |this, _e, window, cx| {
-                                    if let Some(active) = this.inbox_state.read(cx).active.as_ref() {
-                                        if !active.completed && !active.cancelled && !active.is_message_only {
-                                            crate::core::receive_events::request_incoming_cancel(
-                                                active.session_id.clone(),
-                                            );
-                                        }
-                                    }
-                                    this.inbox_state.update(cx, |s, state_cx| {
-                                        s.clear();
-                                        state_cx.notify();
-                                    });
-                                    if let Some(root) = &this.root {
-                                        let _ = root.update(cx, |this, cx| {
-                                            this.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    } else {
-                                        NavigationRegistry::for_window(window, cx).update(cx, |navigation, cx| {
-                                            navigation.go_back_or_navigate(routes::HOME, cx);
-                                        });
-                                    }
-                                    window.refresh();
-                                })),
+                            div()
+                                .w_full()
+                                .when(layout.is_desktop(), |this| this.max_w(px(320.)))
+                                .child(
+                                    Button::new("receive-incoming-close")
+                                        .primary()
+                                        .w_full()
+                                        .h(px(44.))
+                                        .rounded_md()
+                                        .child(if is_completed { "完成" } else { "关闭" })
+                                        .on_click(cx.listener(move |this, _e, window, cx| {
+                                            if let Some(active) =
+                                                this.inbox_state.read(cx).active.as_ref()
+                                            {
+                                                if !active.completed
+                                                    && !active.cancelled
+                                                    && !active.is_message_only
+                                                {
+                                                    crate::core::receive_events::request_incoming_cancel(
+                                                        active.session_id.clone(),
+                                                    );
+                                                }
+                                            }
+                                            this.inbox_state.update(cx, |s, state_cx| {
+                                                s.clear();
+                                                state_cx.notify();
+                                            });
+                                            if let Some(root) = &this.root {
+                                                let _ = root.update(cx, |this, cx| {
+                                                    this.go_back_or_navigate(routes::HOME, cx);
+                                                });
+                                            } else {
+                                                NavigationRegistry::for_window(window, cx).update(
+                                                    cx,
+                                                    |navigation, cx| {
+                                                        navigation
+                                                            .go_back_or_navigate(routes::HOME, cx);
+                                                    },
+                                                );
+                                            }
+                                            window.refresh();
+                                        })),
+                                ),
                         ),
-                )
+                ))
             })
     }
 }

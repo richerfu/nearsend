@@ -1,6 +1,7 @@
 use crate::state::transfer_state::{TransferInfo, TransferStatus};
 use crate::ui::icons::{app_icon, loading_icon, paths};
-use crate::ui::theme::{radius, sizing, spacing};
+use crate::ui::responsive::ResponsiveLayout;
+use crate::ui::theme::{sizing, spacing};
 use gpui::{div, prelude::*, px, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
@@ -46,7 +47,8 @@ impl TransferItem {
 }
 
 impl gpui::RenderOnce for TransferItem {
-    fn render(self, _window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let layout = ResponsiveLayout::current(window, cx);
         let (status_text, status_icon_path) = match self.transfer.status {
             TransferStatus::Pending => ("等待中", paths::LOADER),
             TransferStatus::InProgress => ("传输中", paths::UPLOAD),
@@ -82,10 +84,10 @@ impl gpui::RenderOnce for TransferItem {
 
         div()
             .bg(cx.theme().background)
-            .rounded(radius::LG)
+            .rounded(layout.card_radius())
             .p(sizing::CARD_PADDING)
             .border_1()
-            .border_color(cx.theme().border.opacity(0.8))
+            .border_color(cx.theme().border.opacity(0.82))
             .child(
                 v_flex()
                     .gap(spacing::SM)

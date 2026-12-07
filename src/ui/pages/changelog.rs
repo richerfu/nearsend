@@ -1,6 +1,8 @@
 //! Changelog page rendered from project `changelog.md`.
 
-use crate::ui::components::chrome::{back_icon_button, page_header, surface_card};
+use crate::ui::components::chrome::{
+    back_icon_button, page_canvas_bg, page_header, surface_card_for,
+};
 use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::routes;
 use crate::ui::theme::radius;
@@ -69,6 +71,7 @@ impl gpui::Render for ChangelogPage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 "更新日志",
                 back_icon_button("changelog-back", cx, |this, _window, cx| {
@@ -98,7 +101,7 @@ impl gpui::Render for ChangelogPage {
                             .gap(px(12.))
                             .children(sections.into_iter().enumerate().map(|(index, section)| {
                                 let is_latest = index == 0;
-                                surface_card(cx).p(px(14.)).child(
+                                surface_card_for(layout, cx).p(px(16.)).child(
                                     v_flex()
                                         .w_full()
                                         .gap(px(10.))

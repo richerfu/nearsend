@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::ui::theme::{
-    accent_color_hex, accent_foreground, parse_accent_color, radius, ACCENT_PRESETS,
+    accent_color_hex, accent_foreground, parse_accent_color, radius, resolve_primary_palette,
+    ACCENT_PRESETS,
 };
 use gpui_component::color_picker::{ColorPickerEvent, ColorPickerState};
 use gpui_component::input::InputEvent;
@@ -26,6 +27,8 @@ impl HomePage {
     }
 
     pub(super) fn open_theme_color_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_width =
+            crate::ui::responsive::ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let initial = parse_accent_color(&self.settings_state.custom_theme_color)
             .unwrap_or_else(crate::ui::theme::brand_primary);
         let picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(initial));
@@ -46,12 +49,13 @@ impl HomePage {
             let home_for_ok = home.clone();
             let draft = parse_accent_color(input.read(cx).value().as_str());
             let preview = draft.unwrap_or(initial);
+            let preview_palette = resolve_primary_palette(preview, cx.theme().is_dark());
             let sliders = picker.read(cx).sliders().clone();
 
             dialog
                 .title(dialog_title("自定义主题色"))
                 .overlay(true)
-                .w(px(340.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()
@@ -145,9 +149,10 @@ impl HomePage {
                                 .py(px(12.))
                                 .rounded(radius::MD)
                                 .text_center()
-                                .bg(preview)
-                                .text_color(accent_foreground(preview))
-                                .child("颜色预览"),
+                                .font_medium()
+                                .bg(preview_palette.primary)
+                                .text_color(preview_palette.foreground)
+                                .child("主按钮颜色预览"),
                         ),
                 )
                 .button_props(

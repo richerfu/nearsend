@@ -1,6 +1,8 @@
 //! About page: project introduction and metadata.
 
-use crate::ui::components::chrome::{back_icon_button, page_header, surface_card};
+use crate::ui::components::chrome::{
+    back_icon_button, page_canvas_bg, page_header, surface_card_for,
+};
 use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::routes;
 use gpui::{div, prelude::*, px, Context, Entity, Window};
@@ -22,9 +24,10 @@ fn info_card(
     id: impl Into<String>,
     title: &'static str,
     body: impl IntoElement,
+    layout: ResponsiveLayout,
     cx: &mut Context<AboutPage>,
 ) -> impl IntoElement {
-    surface_card(cx).id(id.into()).p(px(14.)).child(
+    surface_card_for(layout, cx).id(id.into()).p(px(16.)).child(
         v_flex()
             .w_full()
             .gap(px(8.))
@@ -144,6 +147,7 @@ impl gpui::Render for AboutPage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 "关于",
                 back_icon_button("about-back", cx, |this, _window, cx| {
@@ -170,15 +174,16 @@ impl gpui::Render for AboutPage {
                             .px(layout.page_padding)
                             .py(px(12.))
                             .gap(px(12.))
-                            .child(info_card("about-intro", "项目简介", intro, cx))
+                            .child(info_card("about-intro", "项目简介", intro, layout, cx))
                             .child(info_card(
                                 "about-capabilities",
                                 "核心能力",
                                 capabilities,
+                                layout,
                                 cx,
                             ))
-                            .child(info_card("about-stack", "技术栈", stack, cx))
-                            .child(info_card("about-meta", "应用信息", metadata, cx))
+                            .child(info_card("about-stack", "技术栈", stack, layout, cx))
+                            .child(info_card("about-meta", "应用信息", metadata, layout, cx))
                             .child(div().h(px(24.))),
                     ),
             )

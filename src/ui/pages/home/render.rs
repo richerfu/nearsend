@@ -27,7 +27,7 @@ impl gpui::Render for HomePage {
             self.start_services(cx);
         }
 
-        let layout = ResponsiveLayout::current(window, cx);
+        let layout = ResponsiveLayout::current_with_sidebar(window, self.sidebar_collapsed, cx);
         let content = match self.current_tab {
             TabType::Receive => receive_tab::render_receive_content(self, window, cx),
             TabType::Send => send_tab::render_send_content(self, window, cx),
@@ -37,8 +37,8 @@ impl gpui::Render for HomePage {
         let page = if layout.is_desktop() {
             h_flex()
                 .size_full()
-                .bg(cx.theme().muted.opacity(0.35))
-                .child(self.render_side_nav(cx))
+                .bg(cx.theme().background)
+                .child(self.render_side_nav(layout, cx))
                 .child(
                     div()
                         .flex_1()

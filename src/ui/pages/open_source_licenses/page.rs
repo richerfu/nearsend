@@ -1,7 +1,7 @@
 //! Open source licenses page in settings.
 
 use super::data::{get_third_party_libs, ThirdPartyLib};
-use crate::ui::components::chrome::{back_icon_button, page_header};
+use crate::ui::components::chrome::{back_icon_button, page_canvas_bg, page_header};
 use crate::ui::icons::{app_icon, paths};
 use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::routes;
@@ -168,6 +168,7 @@ impl gpui::Render for OpenSourceLicensesPage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 "开源协议",
                 back_icon_button("open-source-licenses-back", cx, |this, _window, cx| {
@@ -216,8 +217,8 @@ impl gpui::Render for OpenSourceLicensesPage {
                                             .w_full()
                                             .bg(cx.theme().background)
                                             .border_1()
-                                            .border_color(cx.theme().border.opacity(0.75))
-                                            .rounded(radius::LG)
+                                            .border_color(cx.theme().border.opacity(0.82))
+                                            .rounded(layout.card_radius())
                                             .px(px(14.));
                                         for (index, lib) in libs.into_iter().enumerate() {
                                             if index > 0 {

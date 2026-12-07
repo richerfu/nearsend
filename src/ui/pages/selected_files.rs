@@ -4,8 +4,8 @@
 use crate::state::app_state::AppState;
 use crate::state::send_selection_state::{SendSelectionItem, SendSelectionState};
 use crate::ui::components::chrome::{
-    back_icon_button, content_picker_grid, content_picker_tile, dialog_title, empty_state,
-    page_header,
+    back_icon_button, bottom_action_bar, content_picker_grid, content_picker_tile, dialog_title,
+    empty_state, page_canvas_bg, page_header,
 };
 use crate::ui::icons::{app_icon, paths};
 use crate::ui::responsive::ResponsiveLayout;
@@ -116,6 +116,7 @@ impl SelectedFilesPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let dialog_width = ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let input_state = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 5)
@@ -130,7 +131,7 @@ impl SelectedFilesPage {
             dialog
                 .title(dialog_title("编辑文本"))
                 .overlay(true)
-                .w(px(360.))
+                .w(dialog_width)
                 .child(
                     div()
                         .w_full()
@@ -166,6 +167,7 @@ impl SelectedFilesPage {
     }
 
     fn open_add_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_width = ResponsiveLayout::current(window, cx).dialog_width(360.0);
         let page = cx.entity();
         window.open_dialog(cx, move |dialog, _window, cx| {
             let page_text = page.clone();
@@ -175,7 +177,7 @@ impl SelectedFilesPage {
             dialog
                 .title(dialog_title("添加内容"))
                 .overlay(true)
-                .w(px(340.))
+                .w(dialog_width)
                 .child(
                     v_flex()
                         .w_full()
@@ -200,22 +202,20 @@ impl SelectedFilesPage {
                                         });
                                     },
                                 )),
-                                crate::platform::file_picker::is_directory_picker_supported().then(
-                                    || {
-                                        content_picker_tile(
-                                            "selected-add-folder",
-                                            paths::FOLDER,
-                                            "文件夹",
-                                            cx,
-                                            move |_event, window, cx| {
-                                                window.close_dialog(cx);
-                                                page_folder.update(cx, |this, cx| {
-                                                    this.add_from_system_picker(true, window, cx);
-                                                });
-                                            },
-                                        )
-                                    },
-                                ),
+                                crate::ui::responsive::show_directory_picker_ui().then(|| {
+                                    content_picker_tile(
+                                        "selected-add-folder",
+                                        paths::FOLDER,
+                                        "文件夹",
+                                        cx,
+                                        move |_event, window, cx| {
+                                            window.close_dialog(cx);
+                                            page_folder.update(cx, |this, cx| {
+                                                this.add_from_system_picker(true, window, cx);
+                                            });
+                                        },
+                                    )
+                                }),
                                 Some(content_picker_tile(
                                     "selected-add-text",
                                     paths::BOOK_OPEN,
@@ -605,8 +605,9 @@ impl gpui::Render for SelectedFilesPage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
-                "选择",
+                "已选文件",
                 back_icon_button("files-back", cx, |this, window, cx| {
                     this.go_back(window, cx);
                 }),
@@ -693,8 +694,8 @@ impl gpui::Render for SelectedFilesPage {
                                     .min_w(px(0.))
                                     .bg(cx.theme().background)
                                     .border_1()
-                                    .border_color(cx.theme().border.opacity(0.75))
-                                    .rounded(radius::LG)
+                                    .border_color(cx.theme().border.opacity(0.82))
+                                    .rounded(layout.card_radius())
                                     .px(px(14.));
                                 for (index, file) in files.iter().enumerate() {
                                     if index > 0 {
@@ -719,40 +720,37 @@ impl gpui::Render for SelectedFilesPage {
                             }),
                     ),
             )
-            .child(
-                div()
-                    .w_full()
-                    .max_w(layout.content_max_width(960.))
-                    .mx_auto()
-                    .flex_none()
-                    .px(layout.page_padding)
-                    .pt(px(10.))
-                    .pb(px(12.))
-                    .border_t_1()
-                    .border_color(cx.theme().border.opacity(0.65))
-                    .bg(cx.theme().background)
-                    .child(
-                        Button::new("add-more-files")
-                            .primary()
-                            .w_full()
-                            .h(sizing::TOUCH)
-                            .on_click(cx.listener(|this, _event, window, cx| {
-                                this.open_add_dialog(window, cx);
-                            }))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(6.))
-                                    .child(app_icon(
-                                        paths::PLUS,
-                                        Size::Small,
-                                        cx.theme().primary_foreground,
-                                    ))
-                                    .child("添加"),
-                            ),
-                    ),
-            )
+            .child(bottom_action_bar(
+                layout.content_max_width(960.),
+                layout.page_padding,
+                cx,
+                div().w_full().flex().justify_center().child(
+                    div()
+                        .w_full()
+                        .when(layout.is_desktop(), |this| this.max_w(px(360.)))
+                        .child(
+                            Button::new("add-more-files")
+                                .primary()
+                                .w_full()
+                                .h(sizing::TOUCH)
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.open_add_dialog(window, cx);
+                                }))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(px(6.))
+                                        .child(app_icon(
+                                            paths::PLUS,
+                                            Size::Small,
+                                            cx.theme().primary_foreground,
+                                        ))
+                                        .child("添加"),
+                                ),
+                        ),
+                ),
+            ))
     }
 }
 
