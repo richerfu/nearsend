@@ -54,10 +54,8 @@ fn activate_uri_permission(uri: &str) {
         uri: uri.to_string(),
         operation_mode: FILE_SHARE_READ_MODE,
     }];
-    match ohos_fileshare_binding::activate_permission(&policies) {
-        Ok(failed) if failed.is_empty() => {}
-        Ok(failed) => log::warn!("failed to activate saved uri permission: {failed:?}"),
-        Err(error) => log::warn!("failed to activate saved uri permission: {error}"),
+    if let Err(error) = ohos_fileshare_binding::activate_permission(&policies) {
+        log::warn!("failed to activate saved uri permission: {error}");
     }
 }
 

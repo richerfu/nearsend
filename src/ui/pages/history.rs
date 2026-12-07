@@ -6,7 +6,8 @@ use crate::state::{
     transfer_state::{TransferDirection, TransferStatus},
 };
 use crate::ui::components::chrome::{
-    back_icon_button, dialog_title, empty_state, header_icon_button, page_header, section_title,
+    back_icon_button, dialog_title, empty_state, header_icon_button, page_canvas_bg, page_header,
+    section_title,
 };
 use crate::ui::icons::{app_icon, paths};
 use crate::ui::responsive::ResponsiveLayout;
@@ -89,6 +90,7 @@ impl gpui::Render for HistoryPage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 "历史",
                 back_icon_button("history-back", cx, |this, window, cx| {
@@ -125,6 +127,7 @@ impl gpui::Render for HistoryPage {
                                 render_date_group(
                                     label,
                                     items,
+                                    layout,
                                     receive_inbox_state.clone(),
                                     root.clone(),
                                     cx,
@@ -389,6 +392,7 @@ impl HistoryPage {
 fn render_date_group(
     label: String,
     items: Vec<HistoryEntry>,
+    layout: ResponsiveLayout,
     receive_inbox_state: Option<Entity<ReceiveInboxState>>,
     root: Option<Entity<crate::app::AppRoot>>,
     cx: &mut Context<HistoryPage>,
@@ -397,9 +401,9 @@ fn render_date_group(
         .w_full()
         .bg(cx.theme().background)
         .border_1()
-        .border_color(cx.theme().border.opacity(0.75))
-        .rounded(radius::LG)
-        .px(px(10.));
+        .border_color(cx.theme().border.opacity(0.82))
+        .rounded(layout.card_radius())
+        .px(px(12.));
 
     for (index, entry) in items.into_iter().enumerate() {
         if index > 0 {

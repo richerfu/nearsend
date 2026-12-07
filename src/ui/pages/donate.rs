@@ -1,6 +1,8 @@
 //! Donate page: support information and contact details.
 
-use crate::ui::components::chrome::{back_icon_button, page_header, surface_card};
+use crate::ui::components::chrome::{
+    back_icon_button, page_canvas_bg, page_header, surface_card_for,
+};
 use crate::ui::icons::{app_icon, paths};
 use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::routes;
@@ -27,9 +29,10 @@ fn info_card(
     id: impl Into<String>,
     title: &'static str,
     body: impl IntoElement,
+    layout: ResponsiveLayout,
     cx: &mut Context<DonatePage>,
 ) -> impl IntoElement {
-    surface_card(cx).id(id.into()).p(px(14.)).child(
+    surface_card_for(layout, cx).id(id.into()).p(px(16.)).child(
         v_flex()
             .w_full()
             .gap(px(8.))
@@ -126,6 +129,7 @@ impl gpui::Render for DonatePage {
 
         v_flex()
             .size_full()
+            .bg(page_canvas_bg(cx))
             .child(page_header(
                 "捐赠",
                 back_icon_button("donate-back", cx, |this, _window, cx| {
@@ -152,8 +156,14 @@ impl gpui::Render for DonatePage {
                             .px(layout.page_padding)
                             .py(px(12.))
                             .gap(px(12.))
-                            .child(info_card("donate-intro", "支持项目", intro, cx))
-                            .child(info_card("donate-contact", "个人信息", contact_info, cx))
+                            .child(info_card("donate-intro", "支持项目", intro, layout, cx))
+                            .child(info_card(
+                                "donate-contact",
+                                "个人信息",
+                                contact_info,
+                                layout,
+                                cx,
+                            ))
                             .child(div().h(px(24.))),
                     ),
             )

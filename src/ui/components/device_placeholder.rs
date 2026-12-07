@@ -1,5 +1,6 @@
 use super::sparse_cycle::{SparseCyclePhase, SparseCycleState};
 use crate::ui::icons::{app_icon, paths};
+use crate::ui::responsive::ResponsiveLayout;
 use crate::ui::theme::{radius, sizing, spacing};
 use gpui::{div, prelude::*, px, Animation, AnimationExt as _, IntoElement, Window};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Size};
@@ -18,6 +19,7 @@ pub struct DevicePlaceholder;
 
 impl gpui::RenderOnce for DevicePlaceholder {
     fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let layout = ResponsiveLayout::current(window, cx);
         let muted = cx.theme().muted;
         let skeleton = cx.theme().muted_foreground.opacity(0.18);
         let icon_count = DEVICE_ICONS.len();
@@ -42,7 +44,8 @@ impl gpui::RenderOnce for DevicePlaceholder {
             .rounded(radius::MD)
             .flex()
             .items_center()
-            .justify_center();
+            .justify_center()
+            .flex_none();
         let icon_slot = match phase {
             SparseCyclePhase::FadeIn => icon_slot
                 .with_animation(
@@ -73,11 +76,11 @@ impl gpui::RenderOnce for DevicePlaceholder {
         };
 
         div()
-            .relative()
+            .w_full()
             .bg(cx.theme().background)
             .border_1()
-            .border_color(cx.theme().border.opacity(0.8))
-            .rounded(radius::LG)
+            .border_color(cx.theme().border.opacity(0.82))
+            .rounded(layout.card_radius())
             .p(sizing::CARD_PADDING)
             .child(
                 h_flex()
@@ -89,26 +92,25 @@ impl gpui::RenderOnce for DevicePlaceholder {
                         v_flex()
                             .gap(px(8.))
                             .flex_1()
-                            .child(div().w(px(100.)).h(px(12.)).bg(skeleton).rounded(px(6.)))
+                            .min_w(px(0.))
+                            .child(div().w(px(116.)).h(px(12.)).bg(skeleton).rounded(px(6.)))
                             .child(
                                 h_flex()
                                     .gap(px(8.))
-                                    .child(div().w(px(52.)).h(px(18.)).bg(skeleton).rounded(px(9.)))
+                                    .child(div().w(px(64.)).h(px(18.)).bg(skeleton).rounded(px(9.)))
                                     .child(
                                         div().w(px(88.)).h(px(18.)).bg(skeleton).rounded(px(9.)),
                                     ),
                             ),
+                    )
+                    .child(
+                        div()
+                            .w(px(24.))
+                            .h(px(24.))
+                            .rounded_full()
+                            .flex_none()
+                            .bg(muted),
                     ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right(px(12.))
-                    .top(px(14.))
-                    .w(px(22.))
-                    .h(px(22.))
-                    .rounded_full()
-                    .bg(muted),
             )
     }
 }

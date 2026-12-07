@@ -8,12 +8,12 @@ NearSend is a cross-platform file sharing application that implements the LocalS
 
 ## GPUI dependencies
 
-The OHOS build targets `gpui-pre 0.3.11`, GPUI Kit components and assets `0.9.0`,
-`gpui-ohos 0.0.1-beta.0`, and `gpui-router 0.7.0`.
-`gpui-ohos` currently has only a beta release on crates.io. GPUI dependencies
+The OHOS build targets `gpui-pre 0.3.12`, GPUI Kit components and assets `0.10.0`,
+`gpui-ohos 0.0.1-beta.1`, and `gpui-router 0.7.0`.
+`gpui-ohos` currently has only beta releases on crates.io. GPUI dependencies
 no longer use Git; LocalSend keeps its existing pinned Git revision.
 
-GPUI Kit 0.9.0 supports GPUI Pre 0.3.11 directly. The components, assets,
+GPUI Kit 0.10.0 supports GPUI Pre 0.3.12 directly. The components, assets,
 FPS diagnostics, OHOS backend and router use official crates.io releases.
 The OHOS platform is injected directly rather than using Kit's desktop
 platform facade.

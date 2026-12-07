@@ -90,30 +90,17 @@ fn persist_and_activate_uris_or_err(uris: &[String], operation_mode: u32) -> Res
     if policies.is_empty() {
         return Ok(());
     }
-    let failed = ohos_fileshare_binding::persist_permission(&policies).map_err(|err| {
+    ohos_fileshare_binding::persist_permission(&policies).map_err(|err| {
         Error::from_reason(format!("persist picker uri permission failed: {err}"))
     })?;
-    if !failed.is_empty() {
-        return Err(Error::from_reason(format!(
-            "persist picker uri permission partially failed: {failed:?}"
-        )));
-    }
 
     activate_policies_or_err(&policies)
 }
 
 #[cfg(target_env = "ohos")]
 fn activate_policies_or_err(policies: &[ohos_fileshare_binding::PolicyInfo]) -> Result<()> {
-    let failed = ohos_fileshare_binding::activate_permission(policies).map_err(|err| {
-        Error::from_reason(format!("activate picker uri permission failed: {err}"))
-    })?;
-    if failed.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::from_reason(format!(
-            "activate picker uri permission partially failed: {failed:?}"
-        )))
-    }
+    ohos_fileshare_binding::activate_permission(policies)
+        .map_err(|err| Error::from_reason(format!("activate picker uri permission failed: {err}")))
 }
 
 #[cfg(target_env = "ohos")]

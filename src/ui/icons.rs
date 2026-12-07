@@ -31,6 +31,7 @@ pub mod paths {
     pub const LOADER: &str = "icons/loader.svg";
     pub const MONITOR: &str = "icons/monitor.svg";
     pub const MORE: &str = "icons/more-horizontal.svg";
+    pub const PANEL_LEFT: &str = "icons/panel-left.svg";
     pub const PAUSE: &str = "icons/pause.svg";
     pub const PENCIL: &str = "icons/pencil.svg";
     pub const PLAY: &str = "icons/play.svg";

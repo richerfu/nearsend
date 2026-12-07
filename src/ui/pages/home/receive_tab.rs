@@ -1,8 +1,11 @@
-//! Receive tab content for home page (top bar, middle logo, bottom Quick Save bar).
+//! Receive tab content for home page across phone, tablet, and 2-in-1 windows.
 
 use super::HomePage;
 use super::QuickSaveMode;
-use crate::ui::components::chrome::{circle_icon_button, dialog_title, CircleIconTrigger};
+use crate::ui::components::chrome::{
+    circle_icon_button, dialog_title, page_canvas_bg, surface_card_for, tab_header,
+    toolbar_pill_button, CircleIconTrigger,
+};
 use crate::ui::components::logo::Logo;
 use crate::ui::icons::paths;
 use crate::ui::responsive::ResponsiveLayout;
@@ -23,14 +26,17 @@ pub fn render_receive_content(
     window: &mut Window,
     cx: &mut Context<HomePage>,
 ) -> AnyElement {
-    let layout = ResponsiveLayout::current(window, cx);
+    let layout = ResponsiveLayout::current_with_sidebar(window, home.sidebar_collapsed, cx);
     let desktop = layout.is_desktop();
+    let two_column = layout.is_two_column();
     let show_advanced = home.receive_state.show_advanced;
     let quick_save_mode = home.receive_state.quick_save_mode;
     let server_alias = home.receive_state.server_alias.clone();
     let server_ips = home.receive_state.server_ips.clone();
     let server_port = home.receive_state.server_port;
     let server_running = home.receive_state.server_running;
+    let encryption = home.settings_state.encryption;
+    let destination = home.settings_state.destination.clone();
     let animations = home.settings_state.animations;
     let home_entity = cx.entity();
     let quick_save_selected_index = match quick_save_mode {
@@ -38,259 +44,398 @@ pub fn render_receive_content(
         QuickSaveMode::Favorites => 1,
         QuickSaveMode::On => 2,
     };
+    let quick_save_mode_tag = match quick_save_mode {
+        QuickSaveMode::Off => "手动确认",
+        QuickSaveMode::Favorites => "仅收藏夹",
+        QuickSaveMode::On => "自动接收",
+    };
+    let quick_save_description = match quick_save_mode {
+        QuickSaveMode::Off => "收到传输请求时先弹窗确认，适合公共网络。",
+        QuickSaveMode::Favorites => "自动接收收藏夹中可信设备发送的内容。",
+        QuickSaveMode::On => "自动接收当前局域网内的所有文件传输请求。",
+    };
+
+    let status_color = if server_running {
+        cx.theme().primary
+    } else {
+        cx.theme().muted_foreground
+    };
+    let status_badge = h_flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(9.))
+        .py(px(3.))
+        .rounded(radius::FULL)
+        .bg(if server_running {
+            cx.theme().primary.opacity(0.12)
+        } else {
+            cx.theme().muted
+        })
+        .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(status_color))
+        .child(
+            div()
+                .text_xs()
+                .font_medium()
+                .text_color(if server_running {
+                    cx.theme().primary
+                } else {
+                    cx.theme().muted_foreground
+                })
+                .child(if server_running {
+                    "正在接收"
+                } else {
+                    "服务已暂停"
+                }),
+        )
+        .into_any_element();
 
     let actions = render_receive_actions(
         home_entity.clone(),
+        layout,
         show_advanced,
         server_alias.clone(),
         server_ips.clone(),
         server_port.to_string(),
         cx,
     );
-    let quick_save_control = render_quick_save_control(home_entity, quick_save_selected_index, cx);
+    let quick_save_control =
+        render_quick_save_control(home_entity, layout, quick_save_selected_index, cx);
     let visual_id = if server_running && !server_ips.is_empty() {
         format_visual_ip_ids(&server_ips)
     } else {
         "离线".to_string()
     };
+    let primary_endpoint = if server_running {
+        server_ips
+            .first()
+            .map(|ip| format!("{ip}:{server_port}"))
+            .unwrap_or_else(|| format!("端口 {server_port}"))
+    } else {
+        "未监听".to_string()
+    };
 
-    if desktop {
-        let status_color = if server_running {
-            cx.theme().primary
-        } else {
-            cx.theme().muted_foreground
-        };
-        let quick_save_description = match quick_save_mode {
-            QuickSaveMode::Off => "收到文件时先询问，适合公共网络。",
-            QuickSaveMode::Favorites => "自动接收收藏夹设备发送的内容。",
-            QuickSaveMode::On => "自动接收同一网络内的所有请求。",
-        };
-
-        div()
-            .size_full()
-            .overflow_y_scrollbar()
-            .bg(cx.theme().background)
-            .child(
-                v_flex()
-                    .w_full()
-                    .h_full()
-                    .min_h(px(560.))
-                    .max_w(px(760.))
-                    .mx_auto()
-                    .p(layout.page_padding)
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div().w(px(8.)).h(px(8.)).rounded_full().bg(status_color),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_medium()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(if server_running {
-                                                "正在接收"
-                                            } else {
-                                                "接收服务已暂停"
-                                            }),
-                                    ),
-                            )
-                            .child(actions),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_h(px(280.))
-                            .items_center()
-                            .justify_center()
-                            .gap(px(12.))
-                            .child(
-                                div()
-                                    .w(px(148.))
-                                    .h(px(148.))
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        Logo::default()
-                                            .size(148.)
-                                            .spinning(server_running && animations)
-                                            .duration(15),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .overflow_hidden()
-                                    .truncate()
-                                    .text_3xl()
-                                    .font_bold()
-                                    .text_color(cx.theme().foreground)
-                                    .text_center()
-                                    .child(server_alias),
-                            )
-                            .child(
+    let hero_card = surface_card_for(layout, cx)
+        .when(two_column, |this| {
+            this.flex_1().flex().flex_col().justify_center()
+        })
+        .p(if two_column { px(30.) } else { px(24.) })
+        .child(
+            v_flex()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .w(if two_column { px(152.) } else { px(144.) })
+                        .h(if two_column { px(152.) } else { px(144.) })
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Logo::default()
+                                .size(if two_column { 152. } else { 144. })
+                                .spinning(server_running && animations)
+                                .duration(15),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(520.))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_color(cx.theme().foreground)
+                        .font_bold()
+                        .text_center()
+                        .when(two_column, |this| this.text_3xl())
+                        .when(!two_column, |this| this.text_2xl())
+                        .child(server_alias.clone()),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .rounded_full()
+                                .bg(if server_running {
+                                    cx.theme().primary.opacity(0.14)
+                                } else {
+                                    cx.theme().muted
+                                })
+                                .px(px(12.))
+                                .py(px(4.))
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(if server_running {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground
+                                })
+                                .child(visual_id),
+                        )
+                        .when(!two_column && server_running, |this| {
+                            this.child(
                                 div()
                                     .rounded_full()
                                     .bg(cx.theme().muted)
-                                    .px(px(12.))
-                                    .py(px(5.))
-                                    .text_sm()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .text_xs()
                                     .font_medium()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(visual_id),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(px(560.))
-                            .mx_auto()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(10.))
-                            .pt(px(24.))
-                            .pb(px(8.))
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_semibold()
-                                    .text_color(cx.theme().foreground)
-                                    .child("自动保存"),
+                                    .child(primary_endpoint.clone()),
                             )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .line_height(px(20.))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .text_center()
-                                    .child("选择收到传输请求时的处理方式。"),
-                            )
-                            .child(quick_save_control)
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .line_height(px(18.))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .text_center()
-                                    .child(quick_save_description),
-                            ),
-                    ),
+                        }),
+                )
+                .child(
+                    div()
+                        .max_w(px(360.))
+                        .text_xs()
+                        .line_height(px(18.))
+                        .text_center()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(if server_running {
+                            "同一局域网下的设备可发现并向本机发送文件或文本"
+                        } else {
+                            "接收服务当前已暂停，可在设置中重新启动"
+                        }),
+                ),
+        );
+
+    let quick_save_card = surface_card_for(layout, cx)
+        .p(if desktop { px(18.) } else { px(16.) })
+        .child(
+            v_flex()
+                .w_full()
+                .gap(px(12.))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(cx.theme().foreground)
+                                .child("自动保存"),
+                        )
+                        .child(
+                            div()
+                                .px(px(8.))
+                                .py(px(2.))
+                                .rounded(radius::FULL)
+                                .bg(cx.theme().muted)
+                                .text_xs()
+                                .font_medium()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(quick_save_mode_tag),
+                        ),
+                )
+                .child(quick_save_control)
+                .child(
+                    div()
+                        .text_xs()
+                        .line_height(px(18.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(quick_save_description),
+                ),
+        );
+
+    let service_info_card = {
+        let ip_display = if server_ips.is_empty() {
+            "未检测到局域网 IP".to_string()
+        } else {
+            server_ips.join(" · ")
+        };
+        let save_dir_display = destination
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .unwrap_or("接收时选择位置")
+            .to_string();
+
+        surface_card_for(layout, cx).p(px(18.)).child(
+            v_flex()
+                .w_full()
+                .gap(px(10.))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(cx.theme().foreground)
+                                .child("本机服务信息"),
+                        )
+                        .child(
+                            div()
+                                .px(px(8.))
+                                .py(px(2.))
+                                .rounded(radius::FULL)
+                                .bg(if encryption {
+                                    cx.theme().primary.opacity(0.14)
+                                } else {
+                                    cx.theme().muted
+                                })
+                                .text_xs()
+                                .font_medium()
+                                .text_color(if encryption {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground
+                                })
+                                .child(if encryption { "HTTPS" } else { "HTTP" }),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .w_full()
+                        .child(render_service_detail_row(
+                            "设备别名",
+                            &server_alias,
+                            false,
+                            cx,
+                        ))
+                        .child(render_service_detail_row("本机 IP", &ip_display, false, cx))
+                        .child(render_service_detail_row(
+                            "监听端口",
+                            &server_port.to_string(),
+                            false,
+                            cx,
+                        ))
+                        .child(render_service_detail_row(
+                            "保存目录",
+                            &save_dir_display,
+                            true,
+                            cx,
+                        )),
+                ),
+        )
+    };
+
+    let body = if two_column {
+        let right_col_width = if layout.is_pointer_desktop() {
+            px(380.)
+        } else {
+            px(360.)
+        };
+        h_flex()
+            .w_full()
+            .max_w(px(1040.))
+            .mx_auto()
+            .p(layout.page_padding)
+            .items_stretch()
+            .gap(px(20.))
+            .child(v_flex().flex_1().min_w(px(0.)).child(hero_card))
+            .child(
+                v_flex()
+                    .w(right_col_width)
+                    .flex_none()
+                    .gap(px(16.))
+                    .child(quick_save_card)
+                    .child(service_info_card),
             )
             .into_any_element()
     } else {
         v_flex()
-            .size_full()
-            .bg(cx.theme().background)
-            .child(
-                h_flex()
-                    .w_full()
-                    .h(px(52.))
-                    .px(layout.page_padding)
-                    .items_center()
-                    .justify_end()
-                    .child(actions),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .h_full()
-                            .min_h(px(440.))
-                            .max_w(px(600.))
-                            .mx_auto()
-                            .items_center()
-                            .justify_center()
-                            .px(layout.page_padding)
-                            .py(px(24.))
-                            .child(
-                                v_flex()
-                                    .items_center()
-                                    .gap(px(10.))
-                                    .child(
-                                        div()
-                                            .w(px(168.))
-                                            .h(px(168.))
-                                            .flex_none()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                Logo::default()
-                                                    .size(168.)
-                                                    .spinning(server_running && animations)
-                                                    .duration(15),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .w_full()
-                                            .max_w(px(520.))
-                                            .overflow_hidden()
-                                            .truncate()
-                                            .text_2xl()
-                                            .font_bold()
-                                            .text_color(cx.theme().foreground)
-                                            .text_center()
-                                            .child(server_alias),
-                                    )
-                                    .child(
-                                        div()
-                                            .max_w(px(520.))
-                                            .text_base()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .text_center()
-                                            .child(visual_id),
-                                    ),
-                            )
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(px(420.))
-                                    .items_center()
-                                    .gap(spacing::MD)
-                                    .mt(px(56.))
-                                    .pt(px(20.))
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .font_medium()
-                                            .text_color(cx.theme().foreground)
-                                            .child("自动保存"),
-                                    )
-                                    .child(quick_save_control),
-                            ),
-                    ),
-            )
+            .w_full()
+            .max_w(px(580.))
+            .mx_auto()
+            .p(layout.page_padding)
+            .gap(px(16.))
+            .child(hero_card)
+            .child(quick_save_card)
+            .when(desktop, |this| this.child(service_info_card))
             .into_any_element()
-    }
+    };
+
+    v_flex()
+        .size_full()
+        .bg(page_canvas_bg(cx))
+        .child(tab_header("接收", Some(status_badge), actions, layout, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(body),
+        )
+        .into_any_element()
+}
+
+fn render_service_detail_row(
+    label: &str,
+    value: &str,
+    last: bool,
+    cx: &gpui::App,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .py(px(8.))
+        .when(!last, |this| {
+            this.border_b_1()
+                .border_color(cx.theme().border.opacity(0.65))
+        })
+        .child(
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .truncate()
+                .text_right()
+                .text_xs()
+                .font_medium()
+                .text_color(cx.theme().foreground)
+                .child(value.to_string()),
+        )
 }
 
 fn render_receive_actions(
     home_entity: gpui::Entity<HomePage>,
+    layout: ResponsiveLayout,
     show_advanced: bool,
     info_alias: String,
     info_ips: Vec<String>,
     server_port: String,
     cx: &mut Context<HomePage>,
 ) -> AnyElement {
-    h_flex()
-        .items_center()
-        .gap(spacing::SM)
-        .child(circle_icon_button(
+    let history_btn = if layout.is_desktop() {
+        toolbar_pill_button(
+            "receive-history",
+            paths::HISTORY,
+            "历史记录",
+            layout,
+            cx,
+            |this, _event, window, cx| {
+                this.navigate_to(routes::RECEIVE_HISTORY, cx);
+                window.refresh();
+            },
+        )
+        .into_any_element()
+    } else {
+        circle_icon_button(
             "receive-history",
             paths::HISTORY,
             cx,
@@ -298,7 +443,14 @@ fn render_receive_actions(
                 this.navigate_to(routes::RECEIVE_HISTORY, cx);
                 window.refresh();
             },
-        ))
+        )
+        .into_any_element()
+    };
+
+    h_flex()
+        .items_center()
+        .gap(spacing::SM)
+        .child(history_btn)
         .child(
             div().flex_none().child(
                 Popover::new("receive-info")
@@ -316,7 +468,6 @@ fn render_receive_actions(
                     })
                     .trigger(
                         CircleIconTrigger::from_path("receive-info-trigger", paths::INFO, cx)
-                            .touch()
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.receive_state.show_advanced =
                                     !this.receive_state.show_advanced;
@@ -325,26 +476,33 @@ fn render_receive_actions(
                     )
                     .content(move |_state, _window, cx| {
                         v_flex()
+                            .w(px(236.))
                             .gap(spacing::SM)
-                            .child(render_info_row("Alias:", &info_alias, cx))
+                            .child(render_info_row("别名", &info_alias, cx))
                             .child(
                                 h_flex()
                                     .items_start()
+                                    .gap(px(8.))
                                     .child(
                                         div()
-                                            .w(px(60.))
+                                            .w(px(56.))
+                                            .flex_none()
                                             .text_sm()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("IP:"),
+                                            .child("IP 地址"),
                                     )
                                     .child(if info_ips.is_empty() {
                                         div()
                                             .text_sm()
                                             .text_color(cx.theme().foreground)
-                                            .child("Unknown")
+                                            .child("未知")
                                     } else {
-                                        v_flex().gap(px(2.)).items_start().children(
-                                            info_ips.iter().map(|ip| {
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .gap(px(2.))
+                                            .items_start()
+                                            .children(info_ips.iter().map(|ip| {
                                                 div()
                                                     .w_full()
                                                     .overflow_hidden()
@@ -352,11 +510,10 @@ fn render_receive_actions(
                                                     .text_sm()
                                                     .text_color(cx.theme().foreground)
                                                     .child(ip.clone())
-                                            }),
-                                        )
+                                            }))
                                     }),
                             )
-                            .child(render_info_row("Port:", &server_port, cx))
+                            .child(render_info_row("端口", &server_port, cx))
                     }),
             ),
         )
@@ -365,6 +522,7 @@ fn render_receive_actions(
 
 fn render_quick_save_control(
     home_entity: gpui::Entity<HomePage>,
+    layout: ResponsiveLayout,
     selected_index: usize,
     cx: &mut Context<HomePage>,
 ) -> AnyElement {
@@ -372,15 +530,21 @@ fn render_quick_save_control(
     let track_bg = cx.theme().muted;
     let selected_fg = cx.theme().foreground;
     let idle_fg = cx.theme().muted_foreground;
+    let control_height = if layout.is_pointer_desktop() {
+        px(36.)
+    } else {
+        px(42.)
+    };
 
     h_flex()
         .id("receive-quick-save")
         .w_full()
-        .max_w(px(360.))
-        .h(px(42.))
+        .h(control_height)
         .rounded(radius::FULL)
         .p(px(3.))
         .bg(track_bg)
+        .border_1()
+        .border_color(cx.theme().border.opacity(0.65))
         .child(quick_save_chip(
             "quick-save-off",
             "关",
@@ -469,6 +633,7 @@ fn set_quick_save_mode(home: &mut HomePage, mode: QuickSaveMode) {
 }
 
 fn open_quick_save_notice_dialog(mode: QuickSaveMode, window: &mut Window, cx: &mut gpui::App) {
+    let dialog_width = ResponsiveLayout::current(window, cx).dialog_width(380.0);
     let (title, lines) = match mode {
         QuickSaveMode::Favorites => (
             "自动保存来自“收藏夹(白名单)”设备的文件",
@@ -497,7 +662,7 @@ fn open_quick_save_notice_dialog(mode: QuickSaveMode, window: &mut Window, cx: &
         dialog
             .title(dialog_title(title.clone()))
             .overlay(true)
-            .w(px(360.))
+            .w(dialog_width)
             .child(
                 v_flex()
                     .w_full()
@@ -533,10 +698,12 @@ fn build_alert_dialog_footer(id_prefix: &str, ok_text: &str) -> DialogFooter {
 fn render_info_row(label: &str, value: &str, cx: &gpui::App) -> impl IntoElement {
     h_flex()
         .items_start()
+        .gap(px(8.))
         .w_full()
         .child(
             div()
-                .w(px(60.))
+                .w(px(56.))
+                .flex_none()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .child(label.to_string()),

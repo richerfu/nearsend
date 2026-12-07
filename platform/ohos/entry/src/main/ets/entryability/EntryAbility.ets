@@ -19,8 +19,8 @@ import { NearSendPlatformPlugin } from "../bridge/NearSendPlatformPlugin";
 const NATIVE_MODULE_NAME = "near_send";
 const SHARE_ACTIONS: string[] = ["ohos.want.action.sendData", "ohos.want.action.sendMultipleData"];
 const PARAMS_STREAM = "ability.params.stream";
-const DESKTOP_MIN_WIDTH_VP = 720;
-const DESKTOP_MIN_HEIGHT_VP = 520;
+const DESKTOP_MIN_WIDTH_VP = 360;
+const DESKTOP_MIN_HEIGHT_VP = 480;
 const SAFE_AREA_TYPES: window.AvoidAreaType[] = [
   window.AvoidAreaType.TYPE_SYSTEM,
   window.AvoidAreaType.TYPE_CUTOUT,
