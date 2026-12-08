@@ -98,6 +98,24 @@ export interface FileDialogResponse {
   filter: number
 }
 
+export interface FileIconRequest {
+  path?: string
+  extension?: string
+  sizePx: number
+}
+
+export interface FileIconResponse {
+  pngBase64: string
+}
+
+export interface TrashItemRequest {
+  path: string
+}
+
+export interface TrashItemResponse {
+  trashedUri: string
+}
+
 export interface ResourceManagerReadyResponse {
   accepted: boolean
 }
@@ -370,6 +388,14 @@ export interface AvailableArea {
   height: number
 }
 
+export interface CancelSuspendDelayRequest {
+  id: string
+}
+
+export interface CancelSuspendDelayResponse {
+  accepted: boolean
+}
+
 export interface DisplaySnapshot {
   id: number
   width: number
@@ -404,6 +430,46 @@ export interface GetDisplaysResponse {
   displays: Array<DisplaySnapshot>
 }
 
+export interface GetLocaleRegionRequest {
+
+}
+
+export interface GetLocaleRegionResponse {
+  locale: string
+  /** `0` = Sunday .. `6` = Saturday, or `-1` when unavailable (API < 18). */
+  firstWeekday: number
+  hourCycle: number
+  appPreferredLanguage: string
+}
+
+export interface GetNetworkStatusRequest {
+
+}
+
+export interface GetNetworkStatusResponse {
+  online: boolean
+  metered: boolean
+}
+
+export interface GetPackageInfoRequest {
+
+}
+
+export interface GetPackageInfoResponse {
+  identifier: string
+  name: string
+  version: string
+}
+
+export interface GetPowerStatusRequest {
+
+}
+
+export interface GetPowerStatusResponse {
+  onBattery: boolean
+  hasBattery: boolean
+}
+
 export interface GetThermalLevelRequest {
 
 }
@@ -412,9 +478,85 @@ export interface GetThermalLevelResponse {
   level: number
 }
 
+export interface MediaCommandEvent {
+  command: string
+  positionMs: number
+}
+
+export interface PreferredLanguagesRequest {
+
+}
+
+export interface PreferredLanguagesResponse {
+  languages: Array<string>
+}
+
+/** Hold an idle-system sleep inhibitor without keeping the display on (API 23+). */
+export interface PreventSleepRequest {
+  reason: string
+}
+
+export interface PreventSleepResponse {
+  id: string
+}
+
+export interface ReleaseSleepRequest {
+  id: string
+}
+
+export interface ReleaseSleepResponse {
+  accepted: boolean
+}
+
+/** Resolves the system-configured PAC policy. Empty/missing policies are errors. */
+export interface ResolveProxyRequest {
+  url: string
+}
+
+export interface ResolveProxyResponse {
+  directives: string
+}
+
+export interface SetAppPreferredLanguageRequest {
+  tag: string
+}
+
+export interface SetAppPreferredLanguageResponse {
+  kept: boolean
+}
+
+export interface SetNowPlayingRequest {
+  active: boolean
+  title: string
+  artist: string
+  album: string
+  artwork?: Array<number>
+  state: string
+  durationMs: number
+  positionMs: number
+  rate: number
+  /** Bitmask of [`media_command`] flags indicating which transport controls are enabled. */
+  commands: number
+}
+
+export interface SetNowPlayingResponse {
+  accepted: boolean
+}
+
+/** Request a short-term background suspend delay (transient task). */
+export interface SuspendDelayRequest {
+  reason: string
+}
+
+export interface SuspendDelayResponse {
+  id: string
+}
+
 /**
-  * 0..7 correspond to `thermal.ThermalLevel`. `kind` is thermal, sleep, wake,
-  * available-area, or displays.
+  * 0..7 correspond to `thermal.ThermalLevel`. `kind` is one of:
+  * `thermal`, `sleep`, `wake`, `lock-screen`, `unlock-screen`, `locale`,
+  * `power-source`, `network`, `available-area`, `displays`, or
+  * `suspend-delay-expired`.
   */
 export interface SystemStateChangedEvent {
   kind: string
@@ -436,11 +578,43 @@ export interface NotificationAction {
   label: string
 }
 
+export interface NotificationEmptyRequest {
+
+}
+
+export interface NotificationResponse {
+  matched: boolean
+  tag: string
+  action: string
+}
+
+export interface NotificationResponseRequest {
+  uri: string
+}
+
+export interface SetBadgeRequest {
+  count: number
+}
+
+/**
+  * Unified system notification request.
+  *
+  * Optional presentation fields (`silent`, `group`, `sender_name`, `image`, `avatar`, `slot`)
+  * are omitted when unused. `avatar` maps to the notification `smallIcon` (not a system contact
+  * identity); `slot = "social"` routes to `SlotType.SOCIAL_COMMUNICATION`; `silent = true`
+  * disables sound and vibration on API 23+.
+  */
 export interface ShowNotificationRequest {
   tag: string
   title: string
   body: string
   actions: Array<NotificationAction>
+  silent?: boolean
+  group?: string
+  senderName?: string
+  image?: Array<number>
+  avatar?: Array<number>
+  slot?: string
 }
 
 export interface AboutMetadataData {
@@ -648,6 +822,23 @@ export interface WindowDecorationsRequest {
   decorations: boolean
 }
 
+export interface WindowDisplayBoundsRequest {
+  windowId: number
+  displayId: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Physical pixels relative to the owning display, including native decorations. */
+export interface WindowDisplayGeometry {
+  displayId: number
+  bounds: RawRect
+  contentBounds: RawRect
+  componentBounds?: RawRect
+}
+
 export interface WindowDraggableRequest {
   windowId: number
   enable: boolean
@@ -672,6 +863,12 @@ export interface WindowIconRequest {
 
 export interface WindowIdRequest {
   windowId: number
+}
+
+export interface WindowInputRegionRequest {
+  windowId: number
+  rects: Array<RawRect>
+  reset: boolean
 }
 
 export interface WindowKeepScreenOnRequest {
@@ -701,36 +898,38 @@ export interface WindowMoveResponse {
   startMoving: boolean
 }
 
-export interface WindowPromptAnchor {
-  /** Horizontal position in the target window's content, in logical vp units. */
-  x: number
-  /** Vertical position in the target window's content, in logical vp units. */
-  y: number
+export interface WindowPrivacyRequest {
+  windowId: number
+  enabled: boolean
 }
 
-/** Application-owned semantic colors in ARGB order, including alpha. */
-export interface WindowPromptAppearance {
-  background: number
-  foreground: number
-  mutedForeground: number
-  primary: number
-  primaryForeground: number
-  border: number
-  focus: number
+/** A modal prompt with an actual, interactive checkbox. */
+export interface WindowPromptChoiceRequest {
+  windowId: number
+  message: string
+  detail?: string
+  buttons: Array<string>
+  cancelIndex?: number
+  cancelOnTouchOutside: boolean
+  checkboxLabel: string
+  checkboxChecked: boolean
 }
 
+export interface WindowPromptChoiceResponse {
+  index: number
+  checked: boolean
+}
+
+/** A system-owned prompt. Colors, typography, placement, and animation follow ArkUI. */
 export interface WindowPromptRequest {
   windowId: number
   message: string
   detail?: string
-  /** 0 information, 1 warning, 2 critical. */
-  level: number
   buttons: Array<string>
+  /** Button index returned for Back/Esc. Omit to require a button selection. */
   cancelIndex?: number
-  /** Optional content-local position in logical vp units, not physical px or screen coordinates. */
-  anchor?: WindowPromptAnchor
-  /** Omit to follow the target window's system colors. */
-  appearance?: WindowPromptAppearance
+  /** Also allow mask taps to select `cancel_index`. Requires a cancel index. */
+  cancelOnTouchOutside: boolean
 }
 
 export interface WindowPromptResponse {
@@ -741,6 +940,12 @@ export interface WindowResizeRequest {
   windowId: number
   width: number
   height: number
+}
+
+export interface WindowShadowRequest {
+  windowId: number
+  enabled: boolean
+  radius: number
 }
 
 export interface WindowStackRequest {
@@ -768,6 +973,21 @@ export interface WindowStatusBarRequest {
   background?: number
   /** Animate visibility changes. */
   animated: boolean
+}
+
+/**
+  * Title-bar button cluster rectangle in virtual pixels (`vp`).
+  *
+  * `right` is the distance from the window's right edge (per OHOS `TitleButtonRect`).
+  * When `available` is `false`, the device or window type does not expose title buttons
+  * and the geometry fields are zero.
+  */
+export interface WindowTitleButtonRectResponse {
+  available: boolean
+  right: number
+  top: number
+  width: number
+  height: number
 }
 
 export interface WindowTitleRequest {
