@@ -2083,9 +2083,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-ohos"
-version = "0.0.1-beta.2"
+version = "0.0.1-beta.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000650cf958bedb1ec9adaf7d6ef332d1ea140614346610043b9f5767a5b94a"
+checksum = "a1c617a25bdec0535c21400c9e398e7155ac75af85ac0f90852096ec0cd57461"
 dependencies = [
  "accesskit_ohos_pre",
  "anyhow",

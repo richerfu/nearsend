@@ -22,7 +22,7 @@ opt-level = 3
 
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.12", default-features = false }
-gpui-ohos = "=0.0.1-beta.2"
+gpui-ohos = "=0.0.1-beta.3"
 # Use GPUI Kit's component/assets crates directly: its desktop facade selects
 # Linux's platform backend on OHOS, where gpui-ohos supplies the platform.
 gpui-component = "=0.10.0"
