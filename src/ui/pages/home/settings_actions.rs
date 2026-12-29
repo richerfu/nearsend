@@ -975,11 +975,15 @@ impl HomePage {
                         let port = this.settings_state.server_port;
                         match mode_for_ok {
                             AddressInputMode::IpAddress => {
-                                this.execute_send(raw.clone(), port, window, cx);
+                                this.execute_send(
+                                    DeviceEndpoint::manual(raw.clone(), port),
+                                    window,
+                                    cx,
+                                );
                             }
                             AddressInputMode::Label => {
                                 if let Some(ip) = this.resolve_labeled_ip(&raw) {
-                                    this.execute_send(ip, port, window, cx);
+                                    this.execute_send(DeviceEndpoint::manual(ip, port), window, cx);
                                 } else {
                                     this.open_simple_notice_dialog(
                                         "无法根据标签推导可用 IP，请切换到“IP 地址”模式直接输入。",

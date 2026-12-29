@@ -1,9 +1,10 @@
+use crate::core::send_path::SendPath;
 use std::path::PathBuf;
 
 /// Canonical selected-send entry shared by send tab and the edit page.
 #[derive(Clone, Debug)]
 pub struct SendSelectionItem {
-    pub path: PathBuf,
+    pub path: SendPath,
     pub source_uri: Option<String>,
     pub name: String,
     pub size: u64,
@@ -16,7 +17,7 @@ impl SendSelectionItem {
         let size = text.len() as u64;
         let name = text.clone();
         Self {
-            path: PathBuf::from(name.clone()),
+            path: SendPath::Local(PathBuf::from(name.clone())),
             source_uri: None,
             name,
             size,
@@ -77,13 +78,29 @@ impl SendSelectionState {
         added
     }
 
-    pub fn add_picker_paths_recursive(&mut self, picked: Vec<(String, PathBuf)>) -> usize {
+    pub fn already_selected(&self, picked: &[(String, SendPath)]) -> bool {
+        !picked.is_empty()
+            && picked
+                .iter()
+                .all(|(uri, path)| self.contains_file(path, Some(uri)))
+    }
+
+    fn contains_file(&self, path: &SendPath, uri: Option<&str>) -> bool {
+        self.items.iter().any(|item| {
+            item.text_content.is_none()
+                && (item.path.as_ref() == path.as_ref()
+                    || (uri.is_some() && item.source_uri.as_deref() == uri))
+        })
+    }
+
+    pub fn add_picker_paths_recursive(&mut self, picked: Vec<(String, SendPath)>) -> usize {
         let mut added = 0usize;
         for (uri, path) in picked {
-            if path.is_dir() {
-                added += self.add_directory_recursive(path);
+            if path.as_ref().is_dir() {
+                added += self.add_directory_recursive(path.as_ref().to_owned());
             } else {
-                added += self.add_single_file_with_uri(path, Some(uri));
+                let name = path.display_name();
+                added += self.add_file_with_name(path, Some(uri), name);
             }
         }
         added
@@ -93,7 +110,7 @@ impl SendSelectionState {
         if let Some(item) = self.items.get_mut(index) {
             let size = text.len() as u64;
             item.name = text.clone();
-            item.path = PathBuf::from(text.clone());
+            item.path = SendPath::Local(PathBuf::from(text.clone()));
             item.source_uri = None;
             item.file_type = "text/plain".to_string();
             item.size = size;
@@ -130,7 +147,7 @@ impl SendSelectionState {
                 };
                 let relative_name = relative.to_string_lossy().replace('\\', "/");
                 let display_name = format!("{}/{}", root_name, relative_name);
-                added += self.add_file_with_name(path, None, display_name);
+                added += self.add_file_with_name(SendPath::Local(path), None, display_name);
             }
         }
         added
@@ -138,29 +155,23 @@ impl SendSelectionState {
 
     #[allow(dead_code)]
     fn add_single_file(&mut self, path: PathBuf) -> usize {
-        self.add_single_file_with_uri(path, None)
-    }
-
-    fn add_single_file_with_uri(&mut self, path: PathBuf, source_uri: Option<String>) -> usize {
-        let name = path
-            .file_name()
-            .map(|v| v.to_string_lossy().to_string())
-            .unwrap_or_else(|| path.display().to_string());
-        self.add_file_with_name(path, source_uri, name)
+        let path = SendPath::Local(path);
+        let name = path.display_name();
+        self.add_file_with_name(path, None, name)
     }
 
     fn add_file_with_name(
         &mut self,
-        path: PathBuf,
+        path: SendPath,
         source_uri: Option<String>,
         display_name: String,
     ) -> usize {
-        if !path.is_file() || self.items.iter().any(|item| item.path == path) {
+        if self.contains_file(&path, source_uri.as_deref()) {
             return 0;
         }
         let metadata = match std::fs::metadata(&path) {
-            Ok(meta) => meta,
-            Err(_) => return 0,
+            Ok(meta) if meta.is_file() => meta,
+            _ => return 0,
         };
         self.items.push(SendSelectionItem {
             path,
@@ -175,9 +186,94 @@ impl SendSelectionState {
     }
 }
 
+fn infer_file_type(name: &str) -> String {
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase());
+    match extension.as_deref().unwrap_or_default() {
+        "txt" | "md" | "json" | "csv" | "log" => "text/plain",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        _ => "application/octet-stream",
+    }
+    .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SendSelectionState;
+    use super::{SendPath, SendSelectionState};
+    use std::fs;
+
+    fn cached_image() -> SendPath {
+        let file = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        fs::write(&file, b"image data").unwrap();
+        SendPath::Cached {
+            file: file.into(),
+            name: "夏天 1.JPG".into(),
+        }
+    }
+
+    #[test]
+    fn gallery_copy_keeps_the_original_identity_and_lives_through_upload() {
+        let uri = "file://media/Photo/12/IMG_1/summer%201.JPG".to_string();
+        let mut state = SendSelectionState::default();
+        assert_eq!(
+            state.add_picker_paths_recursive(vec![(uri.clone(), cached_image())]),
+            1
+        );
+        let duplicate = vec![(uri.clone(), cached_image())];
+        assert!(state.already_selected(&duplicate));
+        let duplicate_path = duplicate[0].1.as_ref().to_owned();
+        assert_eq!(state.add_picker_paths_recursive(duplicate), 0);
+        assert!(!duplicate_path.exists());
+
+        let selected = &state.items()[0];
+        assert_eq!(selected.name, "夏天 1.JPG");
+        assert_eq!(selected.size, 10);
+        assert_eq!(selected.file_type, "image/jpeg");
+        assert_eq!(selected.source_uri.as_ref(), Some(&uri));
+        assert!(selected.path.history_path().as_os_str().is_empty());
+
+        let upload = selected.path.clone();
+        let cache_path = upload.as_ref().to_owned();
+        state.clear();
+        assert_eq!(fs::read(&upload).unwrap(), b"image data");
+        drop(upload);
+        assert!(!cache_path.exists());
+    }
+
+    #[test]
+    fn a_missing_item_does_not_discard_the_rest_of_a_mixed_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("notes.txt");
+        fs::write(&local, b"hello").unwrap();
+        let mut state = SendSelectionState::default();
+        let count = state.add_picker_paths_recursive(vec![
+            (
+                "file://docs/missing".into(),
+                SendPath::Local(dir.path().join("missing")),
+            ),
+            (
+                "file://docs/notes.txt".into(),
+                SendPath::Local(local.clone()),
+            ),
+            ("file://media/Photo/1".into(), cached_image()),
+        ]);
+        assert_eq!(count, 2);
+        assert_eq!(state.total_size(), 15);
+        assert_eq!(state.items()[0].path.history_path(), local);
+        assert_eq!(state.items()[0].file_type, "text/plain");
+        state.clear();
+        assert!(local.is_file());
+    }
 
     #[test]
     fn revision_tracks_same_size_edits_and_actual_removals() {
@@ -205,28 +301,5 @@ mod tests {
         state.clear();
         assert_ne!(state.revision(), revision);
         assert!(state.items().is_empty());
-    }
-}
-
-fn infer_file_type(name: &str) -> String {
-    let lower = name.to_lowercase();
-    if lower.ends_with(".txt")
-        || lower.ends_with(".md")
-        || lower.ends_with(".json")
-        || lower.ends_with(".csv")
-        || lower.ends_with(".log")
-    {
-        "text/plain".to_string()
-    } else if lower.ends_with(".png")
-        || lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".gif")
-        || lower.ends_with(".webp")
-        || lower.ends_with(".bmp")
-        || lower.ends_with(".svg")
-    {
-        "image/*".to_string()
-    } else {
-        "application/octet-stream".to_string()
     }
 }

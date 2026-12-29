@@ -1,5 +1,6 @@
 import { OpenLinkOptions, Want, wantConstant } from "@kit.AbilityKit";
-import { picker } from "@kit.CoreFileKit";
+import { util } from "@kit.ArkTS";
+import { fileIo, fileUri, picker } from "@kit.CoreFileKit";
 import pasteboard from "@ohos.pasteboard";
 import {
   AsyncPluginBase,
@@ -13,6 +14,7 @@ const CLIPBOARD_WRITE_REQUEST_TYPE = "nearsend.platform.ClipboardWriteRequest";
 const CLIPBOARD_READ_RESPONSE_TYPE = "nearsend.platform.ClipboardReadResponse";
 const ACCEPTED_RESPONSE_TYPE = "nearsend.platform.AcceptedResponse";
 const SAVE_FILE_REQUEST_TYPE = "nearsend.platform.SaveFileRequest";
+const CACHED_MEDIA_RESPONSE_TYPE = "nearsend.platform.CachedMediaResponse";
 const URI_RESPONSE_TYPE = "nearsend.platform.UriResponse";
 const OPEN_FILE_REQUEST_TYPE = "nearsend.platform.OpenFileRequest";
 const SYSTEM_BAR_THEME_REQUEST_TYPE = "nearsend.platform.SystemBarThemeRequest";
@@ -186,6 +188,47 @@ async function pickSaveFile(
   }
 }
 
+class CachedMediaResponse {
+  readonly path: string;
+  readonly name: string;
+
+  constructor(path: string, name: string) {
+    this.path = path;
+    this.name = name;
+  }
+}
+
+// Some media providers grant access to the URI without exposing a readable
+// POSIX path. Only those items need a temporary copy in the app sandbox.
+async function cacheMedia(
+  request: OpenFileRequest,
+  context: BridgeCallContext,
+): Promise<BridgeTypedValue> {
+  if (!request.uri.startsWith("file://media/")) {
+    throw new Error("Expected a gallery URI");
+  }
+  const path = context.abilityContext.cacheDir + "/nearsend-" + util.generateRandomUUID();
+  const name = new fileUri.FileUri(request.uri).name;
+  const source = await fileIo.open(request.uri, fileIo.OpenMode.READ_ONLY);
+  try {
+    try {
+      await fileIo.copyFile(source.fd, path);
+    } finally {
+      await fileIo.close(source);
+    }
+    ensureActive(context);
+    if (context.isCancelled()) {
+      throw new Error("Gallery import cancelled");
+    }
+    return { typeName: CACHED_MEDIA_RESPONSE_TYPE, value: new CachedMediaResponse(path, name) };
+  } catch (error) {
+    try {
+      await fileIo.unlink(path);
+    } catch (_ignored) {}
+    throw new Error(`Could not import gallery selection: ${String(error)}`);
+  }
+}
+
 async function openFile(
   request: OpenFileRequest,
   context: BridgeCallContext,
@@ -247,6 +290,8 @@ export class NearSendPlatformPlugin extends AsyncPluginBase {
         return await writeClipboardText(parseClipboardWriteRequest(payload), context);
       case "pick-save-file":
         return await pickSaveFile(parseSaveFileRequest(payload), context);
+      case "cache-media":
+        return await cacheMedia(parseOpenFileRequest(payload), context);
       case "open-file":
         return await openFile(parseOpenFileRequest(payload), context);
       case "open-directory":

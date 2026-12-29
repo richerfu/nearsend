@@ -105,6 +105,10 @@ struct WirePeerInfo {
     fingerprint: Option<String>,
     #[serde(default)]
     token: Option<String>,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    protocol: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -672,9 +676,13 @@ async fn handle_prepare_upload(
                 token,
             },
             ip: remote_ip.to_string(),
-            // prepare-upload payload does not include sender port; use LocalSend default.
-            port: 53317,
-            https: false,
+            // Keep the return address advertised by the sender for a later reply.
+            port: payload.info.port.unwrap_or(53317),
+            https: payload
+                .info
+                .protocol
+                .as_deref()
+                .is_some_and(|p| p.eq_ignore_ascii_case("https")),
         };
         log::info!(
             "prepare-upload discovered peer alias={} ip={} token_empty={}",

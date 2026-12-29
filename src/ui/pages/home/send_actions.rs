@@ -1,6 +1,7 @@
 //! Send content selection and send-mode related actions/dialogs.
 
 use super::*;
+use crate::platform::file_picker::{pick_send_paths, PathPickOutcome};
 
 impl HomePage {
     pub(super) fn handle_pick_content(
@@ -39,36 +40,7 @@ impl HomePage {
         let home_entity = cx.entity();
         let send_selection_state = self.send_selection_state.clone();
         let tokio_handle = self.app_state.read(cx).tokio_handle.clone();
-        let join = tokio_handle.spawn(async move {
-            let uris = if pick_folder {
-                crate::platform::file_picker::pick_folders().await
-            } else {
-                crate::platform::file_picker::pick_files().await
-            };
-            match uris {
-                Ok(uris) => {
-                    if uris.is_empty() {
-                        PathPickOutcome::Cancelled
-                    } else {
-                        let picked = uris
-                            .into_iter()
-                            .filter_map(|uri| {
-                                crate::platform::file_picker::picker_uri_to_path_with_uri(&uri)
-                            })
-                            .collect::<Vec<_>>();
-                        if picked.is_empty() {
-                            PathPickOutcome::Failed
-                        } else {
-                            PathPickOutcome::Success(picked)
-                        }
-                    }
-                }
-                Err(err) => {
-                    log::error!("pick from system failed: {}", err);
-                    PathPickOutcome::Failed
-                }
-            }
-        });
+        let join = tokio_handle.spawn(pick_send_paths(pick_folder));
 
         cx.spawn(async move |_this, cx| {
             let outcome = match join.await {
@@ -81,8 +53,13 @@ impl HomePage {
             match outcome {
                 PathPickOutcome::Success(picked) => {
                     let mut added = 0usize;
+                    let mut duplicate = false;
                     let _ = send_selection_state.update(cx, |state, state_cx| {
-                        added = state.add_picker_paths_recursive(picked.clone());
+                        if state.already_selected(&picked) {
+                            duplicate = true;
+                            return;
+                        }
+                        added = state.add_picker_paths_recursive(picked);
                         if added > 0 {
                             state_cx.notify();
                         }
@@ -100,7 +77,11 @@ impl HomePage {
                     let _ = window_handle.update(cx, |_, window, cx| {
                         let _ = home_entity.update(cx, |this, cx| {
                             this.open_simple_notice_dialog(
-                                "未添加到可发送文件，请确认已授权并且文件可读。",
+                                if duplicate {
+                                    "所选文件已在发送列表中。"
+                                } else {
+                                    "未找到可发送的文件，请确认文件可读。"
+                                },
                                 window,
                                 cx,
                             );

@@ -785,7 +785,7 @@ fn render_nearby_devices_list(
                 let endpoint = app.send_state.nearby_endpoints.get(&token);
                 let protocol_badge = endpoint
                     .map(|endpoint| {
-                        if endpoint.https {
+                        if endpoint.https == Some(true) {
                             "LAN • HTTPS".to_string()
                         } else {
                             "LAN • HTTP".to_string()
@@ -819,7 +819,7 @@ fn render_nearby_devices_list(
                             .and_then(|d| this.send_state.nearby_endpoints.get(&d.token))
                             .cloned()
                         {
-                            this.execute_send(endpoint.ip, endpoint.port, window, cx);
+                            this.execute_send(endpoint, window, cx);
                         } else {
                             this.send_state.target_ip = None;
                             this.open_send_to_address_dialog(window, cx);
@@ -871,7 +871,7 @@ fn render_nearby_devices_list(
                                             alias: device_for_favorite.alias.clone(),
                                             ip: endpoint.ip,
                                             port: endpoint.port,
-                                            https: endpoint.https,
+                                            https: endpoint.https == Some(true),
                                             custom_alias: false,
                                         }),
                                         window,

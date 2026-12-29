@@ -25,6 +25,7 @@ pub use settings_state::{
     ColorMode, NetworkFilterMode, SendModeSetting, SettingsPageState, ThemeMode,
 };
 
+use crate::core::send_target::DeviceEndpoint;
 use crate::state::{
     app_state::AppState,
     device_state::DeviceState,
@@ -274,12 +275,6 @@ enum ClipboardPickOutcome {
     Empty,
     PermissionDenied,
     ReadFailed,
-}
-
-enum PathPickOutcome {
-    Success(Vec<(String, std::path::PathBuf)>),
-    Cancelled,
-    Failed,
 }
 
 enum SendUiMessage {

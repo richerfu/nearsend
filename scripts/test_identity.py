@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the production identity tests on the host without linking OHOS/GPUI."""
+"""Run the production identity and send tests on the host without linking OHOS/GPUI."""
 
 import argparse
 import json
@@ -33,7 +33,15 @@ class IdentityTestRunner:
             source.mkdir()
             shutil.copyfile(self.root / "src/core/cert.rs", source / "cert.rs")
             shutil.copytree(self.root / "src/core/cert", source / "cert")
-            (source / "lib.rs").write_text("#![cfg(test)]\nmod cert;\n")
+            (source / "core").mkdir()
+            for name in ("send_path.rs", "send_target.rs"):
+                shutil.copyfile(self.root / "src/core" / name, source / "core" / name)
+            shutil.copyfile(self.root / "src/state/send_selection_state.rs", source / "send_selection_state.rs")
+            (source / "lib.rs").write_text(
+                "#![cfg(test)]\nmod cert;\n"
+                "mod core { pub mod send_path; pub mod send_target; }\n"
+                "mod send_selection_state;\n"
+            )
             manifest = [
                 '[package]', 'name = "nearsend-identity-tests"', 'version = "0.0.0"',
                 'edition = "2021"', '', '[dependencies]',
@@ -58,7 +66,7 @@ class IdentityTestRunner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--toolchain", help="Optional rustup toolchain override")
-    parser.add_argument("--clippy", action="store_true", help="Check the identity module and its tests")
+    parser.add_argument("--clippy", action="store_true", help="Check the host modules and their tests")
     args = parser.parse_args()
     runner = IdentityTestRunner(Path(__file__).resolve().parents[1])
     return runner.run(args.toolchain, args.clippy)

@@ -18,7 +18,7 @@ impl HomePage {
                 if resolved.is_none() {
                     log::warn!("unable to resolve system-shared URI: {uri}");
                 }
-                resolved
+                resolved.map(|(uri, path)| (uri, crate::core::send_path::SendPath::Local(path)))
             }));
         }
 
@@ -241,20 +241,8 @@ impl HomePage {
             return;
         }
         self.selection_revision = Some(selection.revision());
-        let items = selection.items().to_vec();
-        let total = selection.total_size();
-        self.send_state.selected_files = items
-            .into_iter()
-            .map(|item| send_state::SelectedFileInfo {
-                path: item.path,
-                source_uri: item.source_uri,
-                name: item.name,
-                size: item.size,
-                file_type: item.file_type,
-                text_content: item.text_content,
-            })
-            .collect();
-        self.send_state.selected_files_total_size = total;
+        self.send_state.selected_files = selection.items().to_vec();
+        self.send_state.selected_files_total_size = selection.total_size();
     }
 
     /// Start the HTTP server and discovery service.
@@ -477,11 +465,7 @@ impl HomePage {
             let key = Self::normalized_peer_token(&d.info, &d.ip, d.port);
             endpoint_map.insert(
                 key,
-                send_state::DeviceEndpoint {
-                    ip: d.ip.clone(),
-                    port: d.port,
-                    https: d.https,
-                },
+                DeviceEndpoint::discovered(d.ip.clone(), d.port, d.https),
             );
         }
         self.send_state.nearby_endpoints = endpoint_map;
@@ -587,11 +571,7 @@ impl HomePage {
                     let key = Self::normalized_peer_token(&d.info, &d.ip, d.port);
                     endpoint_map.insert(
                         key,
-                        send_state::DeviceEndpoint {
-                            ip: d.ip.clone(),
-                            port: d.port,
-                            https: d.https,
-                        },
+                        DeviceEndpoint::discovered(d.ip.clone(), d.port, d.https),
                     );
                 }
                 this.send_state.nearby_endpoints = endpoint_map;

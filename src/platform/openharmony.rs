@@ -84,6 +84,15 @@ impl_bridge_napi_type!(OpenFileRequest, "nearsend.platform.OpenFileRequest");
 
 #[napi(object)]
 #[derive(Clone, Debug)]
+pub struct CachedMediaResponse {
+    pub path: String,
+    pub name: String,
+}
+
+impl_bridge_napi_type!(CachedMediaResponse, "nearsend.platform.CachedMediaResponse");
+
+#[napi(object)]
+#[derive(Clone, Debug)]
 pub struct SystemBarThemeRequest {
     pub dark: bool,
 }
@@ -132,6 +141,11 @@ pub trait NearSendPlatformExt {
         &self,
         file_name: String,
     ) -> Pin<Box<dyn Future<Output = Result<String>> + Send>>;
+
+    fn cache_media(
+        &self,
+        uri: String,
+    ) -> Pin<Box<dyn Future<Output = Result<CachedMediaResponse>> + Send>>;
 
     fn open_file(&self, uri: String) -> Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 
@@ -204,6 +218,22 @@ impl NearSendPlatformExt for OpenHarmonyApp {
                 )
                 .await?;
             Ok(response.uri)
+        })
+    }
+
+    fn cache_media(
+        &self,
+        uri: String,
+    ) -> Pin<Box<dyn Future<Output = Result<CachedMediaResponse>> + Send>> {
+        let bridge = self.bridge();
+        Box::pin(async move {
+            bridge?
+                .call_async::<NearSendPlatformBridgePlugin, OpenFileRequest, CachedMediaResponse>(
+                    "cache-media",
+                    OpenFileRequest { uri },
+                    BridgeCallOptions::default().with_timeout_ms(300_000),
+                )
+                .await
         })
     }
 

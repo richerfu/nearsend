@@ -1,3 +1,4 @@
+use crate::core::send_path::SendPath;
 use std::path::{Path, PathBuf};
 
 use napi_ohos::{Error, Result};
@@ -32,20 +33,76 @@ fn ensure_directory_picker_supported() -> Result<()> {
     }
 }
 
-pub async fn pick_files() -> Result<Vec<String>> {
-    let uris =
-        show_file_dialog(FileDialogOptions::new(dialog_type::OPEN_FILE).allow_many(true)).await?;
-    #[cfg(target_env = "ohos")]
-    persist_and_activate_uris_or_err(&uris, FILE_SHARE_READ_MODE)?;
-    Ok(uris)
+pub enum PathPickOutcome {
+    Success(Vec<(String, SendPath)>),
+    Cancelled,
+    Failed,
 }
 
-pub async fn pick_folders() -> Result<Vec<String>> {
-    ensure_directory_picker_supported()?;
-    let uris = show_file_dialog(FileDialogOptions::new(dialog_type::OPEN_FOLDER)).await?;
-    #[cfg(target_env = "ohos")]
-    persist_and_activate_uris_or_err(&uris, FILE_SHARE_READ_MODE)?;
-    Ok(uris)
+pub async fn pick_send_paths(folder: bool) -> PathPickOutcome {
+    let options = if folder {
+        if !is_directory_picker_supported() {
+            return PathPickOutcome::Failed;
+        }
+        FileDialogOptions::new(dialog_type::OPEN_FOLDER)
+    } else {
+        FileDialogOptions::new(dialog_type::OPEN_FILE).allow_many(true)
+    };
+    let uris = match show_file_dialog(options).await {
+        Ok(uris) if uris.is_empty() => return PathPickOutcome::Cancelled,
+        Ok(uris) => uris,
+        Err(error) => {
+            log::error!("pick from system failed: {error}");
+            return PathPickOutcome::Failed;
+        }
+    };
+
+    // The temporary picker grant is sufficient for sending. Persist document
+    // access for history where available, without rejecting a mixed selection.
+    let documents: Vec<_> = uris
+        .iter()
+        .filter(|uri| !uri.starts_with("file://media/"))
+        .cloned()
+        .collect();
+    if persist_and_activate_uris_or_err(&documents, FILE_SHARE_READ_MODE).is_err() {
+        log::warn!("persistent access unavailable, using temporary picker read access");
+    }
+
+    let mut picked = Vec::new();
+    for uri in uris {
+        if let Some((source_uri, path)) = picker_uri_to_path_with_uri(&uri) {
+            if (folder && path.is_dir()) || (path.is_file() && std::fs::File::open(&path).is_ok()) {
+                picked.push((source_uri, SendPath::Local(path)));
+                continue;
+            }
+        }
+        if uri.starts_with("file://media/") {
+            match cache_media(&uri).await {
+                Ok(path) => picked.push((uri, path)),
+                Err(_) => log::warn!("cannot read gallery selection via URI"),
+            }
+        }
+    }
+    if picked.is_empty() {
+        PathPickOutcome::Failed
+    } else {
+        PathPickOutcome::Success(picked)
+    }
+}
+
+async fn cache_media(uri: &str) -> Result<SendPath> {
+    let cached = openharmony::app()?.cache_media(uri.to_owned()).await?;
+    let file = tempfile::TempPath::try_from_path(cached.path)
+        .map_err(|e| Error::from_reason(format!("invalid cached media path: {e}")))?;
+    let name = Path::new(&cached.name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.contains('\\'))
+        .ok_or_else(|| Error::from_reason("invalid gallery file name"))?;
+    Ok(SendPath::Cached {
+        file: file.into(),
+        name: name.to_owned(),
+    })
 }
 
 #[allow(dead_code)]

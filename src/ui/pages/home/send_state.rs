@@ -1,9 +1,9 @@
 //! Send tab state and types (selected files, nearby devices, send mode, etc.).
 
+use crate::core::send_target::DeviceEndpoint;
 use localsend::http::state::ClientInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -39,23 +39,7 @@ pub enum SendSessionStatus {
     Failed,
 }
 
-/// Information about a selected file.
-#[derive(Clone, Debug)]
-pub struct SelectedFileInfo {
-    pub path: PathBuf,
-    pub source_uri: Option<String>,
-    pub name: String,
-    pub size: u64,
-    pub file_type: String, // e.g. "image/png", "application/pdf", or extension
-    pub text_content: Option<String>, // For text messages
-}
-
-#[derive(Clone, Debug)]
-pub struct DeviceEndpoint {
-    pub ip: String,
-    pub port: u16,
-    pub https: bool,
-}
+pub use crate::state::send_selection_state::SendSelectionItem as SelectedFileInfo;
 
 #[derive(Clone, Debug)]
 pub struct ActiveSendContext {
@@ -102,8 +86,7 @@ pub struct SendPageState {
     pub pending_send: bool,
     pub session_status: SendSessionStatus,
     pub session_status_text: Option<String>,
-    pub last_send_ip: Option<String>,
-    pub last_send_port: Option<u16>,
+    pub last_send_target: Option<DeviceEndpoint>,
     pub active_send_cancel_flag: Option<Arc<AtomicBool>>,
     pub active_send_context: Option<Arc<Mutex<ActiveSendContext>>>,
     pub active_transfer_id: Option<String>,
@@ -171,8 +154,7 @@ impl Default for SendPageState {
             pending_send: false,
             session_status: SendSessionStatus::Idle,
             session_status_text: None,
-            last_send_ip: None,
-            last_send_port: None,
+            last_send_target: None,
             active_send_cancel_flag: None,
             active_send_context: None,
             active_transfer_id: None,

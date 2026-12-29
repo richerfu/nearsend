@@ -8,8 +8,7 @@ impl HomePage {
     /// Execute the send flow: build entries from selected_files, spawn thread with tokio runtime.
     pub(super) fn execute_send(
         &mut self,
-        ip: String,
-        port: u16,
+        target: DeviceEndpoint,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -21,7 +20,7 @@ impl HomePage {
                 content: String,
             },
             File {
-                path: std::path::PathBuf,
+                path: crate::core::send_path::SendPath,
                 name: String,
                 size: u64,
                 file_type: String,
@@ -47,12 +46,18 @@ impl HomePage {
                 }
             })
             .collect();
+        let schemes = target.schemes();
+        let ip = target.ip.clone();
+        let port = target.port;
         if let Err(message) = self.validate_before_send(&ip, port, files.len()) {
             self.open_simple_notice_dialog(&message, window, cx);
             return;
         }
-        self.send_state.last_send_ip = Some(ip.clone());
-        self.send_state.last_send_port = Some(port);
+        let Some(info) = self.app_state.read(cx).client_info.clone() else {
+            self.open_simple_notice_dialog("本端设备信息尚未就绪，请稍后重试。", window, cx);
+            return;
+        };
+        self.send_state.last_send_target = Some(target);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         self.send_state.active_send_cancel_flag = Some(cancel_flag.clone());
         let active_context = Arc::new(Mutex::new(super::send_state::ActiveSendContext {
@@ -76,25 +81,19 @@ impl HomePage {
         }
 
         // Build RegisterDto from our client info
-        let client_info = self.app_state.read(cx).client_info.clone();
-        let our_info = if let Some(info) = client_info {
-            RegisterDto {
-                alias: info.alias,
-                version: info.version,
-                device_model: info.device_model,
-                device_type: info.device_type,
-                token: info.token,
-                port: self.receive_state.server_port,
-                protocol: if self.settings_state.encryption {
-                    ProtocolType::Https
-                } else {
-                    ProtocolType::Http
-                },
-                has_web_interface: false,
-            }
-        } else {
-            log::error!("No client info available for send");
-            return;
+        let our_info = RegisterDto {
+            alias: info.alias,
+            version: info.version,
+            device_model: info.device_model,
+            device_type: info.device_type,
+            token: info.token,
+            port: self.receive_state.server_port,
+            protocol: if self.settings_state.encryption {
+                ProtocolType::Https
+            } else {
+                ProtocolType::Http
+            },
+            has_web_interface: false,
         };
 
         // Grab cert so we can create a fresh LsHttpClient in the transfer task
@@ -377,20 +376,29 @@ impl HomePage {
                 files: v2_file_map,
             };
 
-            let v2_protocols = [("http", V2Protocol::Http), ("https", V2Protocol::Https)];
+            // Once the receiver responds, keep its transport for protocol-version fallback.
+            let mut connected_scheme = None;
             let mut v2_selected_scheme: Option<&str> = None;
             let mut v2_response: Option<V2PrepareUploadResponseDto> = None;
 
-            for (scheme, _scheme_enum) in v2_protocols {
+            for &scheme in schemes {
+                if cancel_flag.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Ok(mut ctx) = active_context.lock() {
+                    ctx.scheme = Some(scheme.to_owned());
+                }
                 let register_url =
                     format!("{}://{}:{}/api/localsend/v2/register", scheme, ip, port);
                 match v2_http_client
                     .post(&register_url)
+                    .timeout(Duration::from_secs(5))
                     .json(&v2_sender_info)
                     .send()
                     .await
                 {
                     Ok(res) => {
+                        connected_scheme = Some(scheme);
                         if !res.status().is_success() {
                             log::warn!(
                                 "v2 register failed via {} for {}:{} status={}",
@@ -437,6 +445,10 @@ impl HomePage {
                             port,
                             e
                         );
+                        if e.is_connect() {
+                            v2_last_err = Some(e.to_string());
+                            continue;
+                        }
                     }
                 }
 
@@ -447,12 +459,16 @@ impl HomePage {
                 let mut pin: Option<String> = None;
                 let mut pin_first_attempt = true;
                 loop {
+                    if cancel_flag.load(Ordering::Acquire) {
+                        return;
+                    }
                     let mut req = v2_http_client.post(&prepare_url).json(&v2_payload);
                     if let Some(pin_value) = pin.as_ref() {
                         req = req.query(&[("pin", pin_value)]);
                     }
                     match req.send().await {
                         Ok(res) => {
+                            connected_scheme = Some(scheme);
                             if res.status() == reqwest::StatusCode::NO_CONTENT {
                                 // LocalSend message-only transfer: accepted without binary upload.
                                 v2_selected_scheme = Some(scheme);
@@ -585,7 +601,10 @@ impl HomePage {
                         }
                     }
                 }
-                if v2_no_upload_success || v2_response.is_some() {
+                if connected_scheme == Some("https")
+                    || v2_no_upload_success
+                    || v2_response.is_some()
+                {
                     break;
                 }
             }
@@ -974,15 +993,27 @@ impl HomePage {
                 files: file_map,
             };
 
-            // Target client protocol can be HTTP or HTTPS.
-            // Try HTTP first for backward compatibility, then HTTPS fallback.
-            let protocols = [ProtocolType::Http, ProtocolType::Https];
+            let protocols = connected_scheme
+                .as_ref()
+                .map(std::slice::from_ref)
+                .unwrap_or(schemes);
             let mut selected_protocol: Option<ProtocolType> = None;
             let mut response: Option<localsend::http::dto::PrepareUploadResponseDto> = None;
             let mut last_err: Option<String> = None;
             let legacy_http_client = v2_http_client;
 
-            for protocol in protocols {
+            for &scheme in protocols {
+                if cancel_flag.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Ok(mut ctx) = active_context.lock() {
+                    ctx.scheme = Some(scheme.to_owned());
+                }
+                let protocol = if scheme == "https" {
+                    ProtocolType::Https
+                } else {
+                    ProtocolType::Http
+                };
                 log::info!("Trying protocol={} for {}:{}", protocol.as_str(), ip, port);
 
                 let _public_key = match client
@@ -1026,6 +1057,9 @@ impl HomePage {
                 let mut pin: Option<String> = None;
                 let mut pin_first_attempt = true;
                 loop {
+                    if cancel_flag.load(Ordering::Acquire) {
+                        return;
+                    }
                     let mut req = legacy_http_client.post(&prepare_url).json(&payload);
                     if let Some(pin_value) = pin.as_ref() {
                         req = req.query(&[("pin", pin_value)]);
@@ -1173,9 +1207,10 @@ impl HomePage {
                 (Some(protocol), Some(response)) => (protocol, response),
                 _ => {
                     log::error!(
-                        "prepare-upload failed for {}:{} after trying HTTP+HTTPS. last_error={}",
+                        "prepare-upload failed for {}:{} after trying {:?}. last_error={}",
                         ip,
                         port,
+                        protocols,
                         last_err.unwrap_or_else(|| "unknown".to_string())
                     );
                     let _ = notify_tx.send(SendUiMessage::Notice(
@@ -1449,7 +1484,7 @@ impl HomePage {
                                             file_path: if is_text_item {
                                                 std::path::PathBuf::new()
                                             } else {
-                                                file.path.clone()
+                                                file.path.history_path()
                                             },
                                             file_uri: file.source_uri.clone(),
                                             kind: if is_text_item {
@@ -1532,12 +1567,8 @@ impl HomePage {
             return;
         }
 
-        let Some(ip) = self.send_state.last_send_ip.clone() else {
+        let Some(target) = self.send_state.last_send_target.clone() else {
             self.open_simple_notice_dialog("没有可重试的发送目标。", window, cx);
-            return;
-        };
-        let Some(port) = self.send_state.last_send_port else {
-            self.open_simple_notice_dialog("没有可重试的发送目标端口。", window, cx);
             return;
         };
 
@@ -1546,7 +1577,7 @@ impl HomePage {
             return;
         }
 
-        self.execute_send(ip, port, window, cx);
+        self.execute_send(target, window, cx);
     }
 
     pub(crate) fn poll_send_cancel_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1580,10 +1611,8 @@ impl HomePage {
                     };
                     guard.clone()
                 };
-                let schemes: Vec<String> = if let Some(scheme) = snapshot.scheme.clone() {
-                    vec![scheme]
-                } else {
-                    vec!["http".to_string(), "https".to_string()]
+                let Some(scheme) = snapshot.scheme else {
+                    return;
                 };
                 let Some(cert) = cert else {
                     return;
@@ -1595,16 +1624,14 @@ impl HomePage {
                         return;
                     }
                 };
-                for scheme in schemes {
-                    let mut req = client.post(format!(
-                        "{}://{}:{}/api/localsend/v2/cancel",
-                        scheme, snapshot.ip, snapshot.port
-                    ));
-                    if let Some(session_id) = snapshot.session_id.as_ref() {
-                        req = req.query(&[("sessionId", session_id)]);
-                    }
-                    let _ = req.send().await;
+                let mut req = client.post(format!(
+                    "{}://{}:{}/api/localsend/v2/cancel",
+                    scheme, snapshot.ip, snapshot.port
+                ));
+                if let Some(session_id) = snapshot.session_id.as_ref() {
+                    req = req.query(&[("sessionId", session_id)]);
                 }
+                let _ = req.send().await;
             });
         }
         self.send_state.active_send_cancel_flag = None;

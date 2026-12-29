@@ -292,6 +292,11 @@ export interface AcceptedResponse {
   accepted: boolean
 }
 
+export interface CachedMediaResponse {
+  path: string
+  name: string
+}
+
 export interface ClipboardReadResponse {
   text: string
 }
