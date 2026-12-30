@@ -1,6 +1,7 @@
 //! Selected files page: review and manage files before sending.
 //! Route: /send/files
 
+use crate::platform::file_picker::{pick_send_paths, PathPickOutcome};
 use crate::state::app_state::AppState;
 use crate::state::send_selection_state::{SendSelectionItem, SendSelectionState};
 use crate::ui::components::chrome::{
@@ -28,12 +29,6 @@ enum ClipboardPickOutcome {
     Empty,
     PermissionDenied,
     ReadFailed,
-}
-
-enum PathPickOutcome {
-    Success(Vec<(String, std::path::PathBuf)>),
-    Cancelled,
-    Failed,
 }
 
 /// Selected files page state.
@@ -358,36 +353,7 @@ impl SelectedFilesPage {
         let send_selection_state = self.send_selection_state.clone();
         let tokio_handle = self.app_state.read(cx).tokio_handle.clone();
 
-        let join = tokio_handle.spawn(async move {
-            let uris = if pick_folder {
-                crate::platform::file_picker::pick_folders().await
-            } else {
-                crate::platform::file_picker::pick_files().await
-            };
-            match uris {
-                Ok(uris) => {
-                    if uris.is_empty() {
-                        PathPickOutcome::Cancelled
-                    } else {
-                        let picked = uris
-                            .into_iter()
-                            .filter_map(|uri| {
-                                crate::platform::file_picker::picker_uri_to_path_with_uri(&uri)
-                            })
-                            .collect::<Vec<_>>();
-                        if picked.is_empty() {
-                            PathPickOutcome::Failed
-                        } else {
-                            PathPickOutcome::Success(picked)
-                        }
-                    }
-                }
-                Err(err) => {
-                    log::error!("pick from system failed: {}", err);
-                    PathPickOutcome::Failed
-                }
-            }
-        });
+        let join = tokio_handle.spawn(pick_send_paths(pick_folder));
 
         cx.spawn(async move |_this, cx| {
             let outcome = match join.await {
@@ -400,28 +366,21 @@ impl SelectedFilesPage {
 
             match outcome {
                 PathPickOutcome::Success(picked) => {
-                    let mut added = 0usize;
-                    let _ = send_selection_state.update(cx, |state, state_cx| {
-                        added = state.add_picker_paths_recursive(picked.clone());
-                        if added > 0 {
-                            state_cx.notify();
+                    let summary = send_selection_state.update(cx, |state, cx| {
+                        let summary = state.import(picked, Vec::new());
+                        if summary.added > 0 {
+                            cx.notify();
                         }
+                        summary
                     });
-                    if added > 0 {
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let _ = page_entity.update(cx, |_this, cx| cx.notify());
-                            window.refresh();
-                        });
-                        return;
-                    }
                     let _ = window_handle.update(cx, |_, window, cx| {
-                        let _ = page_entity.update(cx, |this, cx| {
-                            this.open_notice_dialog(
-                                "未添加到可发送文件，请确认已授权并且文件可读。",
-                                window,
-                                cx,
-                            );
+                        page_entity.update(cx, |this, cx| {
+                            if let Some(message) = summary.notice() {
+                                this.open_notice_dialog(&message, window, cx);
+                            }
+                            cx.notify();
                         });
+                        window.refresh();
                     });
                 }
                 PathPickOutcome::Cancelled => {}

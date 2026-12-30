@@ -37,9 +37,9 @@ Discovery, transfer metadata and HTTPS client authentication use that identity.
 After upgrading an older build that regenerated its identity at startup, add
 NearSend to the other device's favorites once again.
 
-Run the identity persistence and mutual-TLS regressions on the host with
+Run the identity, mutual TLS, send protocol and file selection tests on the host with
 `python3 scripts/test_identity.py` (Python 3.11+). The runner uses the actual
-production module and the dependency versions from this application's Cargo
+production modules and the dependency versions from this application's Cargo
 manifest and lockfile, without linking OHOS or GPUI.
 
 ## Credits

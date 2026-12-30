@@ -1,12 +1,12 @@
+use super::send_path::SendPath;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{LazyLock, RwLock};
 
 #[derive(Clone, Debug)]
 pub enum SharedEntry {
     File {
         name: String,
-        path: PathBuf,
+        path: SendPath,
         file_type: String,
     },
     Text {

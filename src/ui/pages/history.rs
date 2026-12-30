@@ -761,7 +761,7 @@ fn icon_for_entry(entry: &HistoryEntry) -> &'static str {
 
 fn status_icon_color(status: TransferStatus, cx: &App) -> Hsla {
     match status {
-        TransferStatus::Failed => cx.theme().danger,
+        TransferStatus::Failed | TransferStatus::Declined => cx.theme().danger,
         TransferStatus::Cancelled | TransferStatus::Skipped => cx.theme().muted_foreground,
         _ => cx.theme().primary,
     }
@@ -776,6 +776,7 @@ fn status_badge(status: TransferStatus, cx: &App) -> Option<AnyElement> {
         TransferStatus::InProgress => ("传输中", cx.theme().primary),
         TransferStatus::Completed => return None,
         TransferStatus::Failed => ("失败", cx.theme().danger),
+        TransferStatus::Declined => ("已拒绝", cx.theme().danger),
         TransferStatus::Cancelled => ("已取消", cx.theme().muted_foreground),
         TransferStatus::Skipped => ("已跳过", cx.theme().muted_foreground),
     };
@@ -811,6 +812,7 @@ fn format_status(status: TransferStatus) -> &'static str {
         TransferStatus::InProgress => "传输中",
         TransferStatus::Completed => "已完成",
         TransferStatus::Failed => "失败",
+        TransferStatus::Declined => "已拒绝",
         TransferStatus::Cancelled => "已取消",
         TransferStatus::Skipped => "已跳过",
     }

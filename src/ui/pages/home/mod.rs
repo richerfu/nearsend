@@ -18,13 +18,12 @@ mod settings_state;
 mod settings_tab;
 
 pub use receive_state::{IncomingTransferRequest, QuickSaveMode, ReceivePageState};
-pub use send_state::{
-    SelectedFileInfo, SendContentType, SendMode, SendPageState, SendSessionStatus,
-};
+pub use send_state::{SelectedFileInfo, SendContentType, SendMode, SendPageState};
 pub use settings_state::{
     ColorMode, NetworkFilterMode, SendModeSetting, SettingsPageState, ThemeMode,
 };
 
+use crate::core::send_target::DeviceEndpoint;
 use crate::state::{
     app_state::AppState,
     device_state::DeviceState,
@@ -274,25 +273,6 @@ enum ClipboardPickOutcome {
     Empty,
     PermissionDenied,
     ReadFailed,
-}
-
-enum PathPickOutcome {
-    Success(Vec<(String, std::path::PathBuf)>),
-    Cancelled,
-    Failed,
-}
-
-enum SendUiMessage {
-    Notice(String),
-    UpdateStatus {
-        status: SendSessionStatus,
-        message: Option<String>,
-    },
-    RequestPin {
-        show_invalid_pin: bool,
-        responder: oneshot::Sender<Option<String>>,
-    },
-    RefreshProgress,
 }
 
 fn detect_primary_route_ipv4() -> Option<Ipv4Addr> {

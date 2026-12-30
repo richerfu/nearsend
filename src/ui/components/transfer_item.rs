@@ -54,13 +54,14 @@ impl gpui::RenderOnce for TransferItem {
             TransferStatus::InProgress => ("传输中", paths::UPLOAD),
             TransferStatus::Completed => ("已完成", paths::CHECK),
             TransferStatus::Failed => ("失败", paths::X),
+            TransferStatus::Declined => ("已拒绝", paths::X),
             TransferStatus::Cancelled => ("已取消", paths::X),
             TransferStatus::Skipped => ("已跳过", paths::X),
         };
 
         let status_color = match self.transfer.status {
             TransferStatus::Completed => cx.theme().success,
-            TransferStatus::Failed => cx.theme().danger,
+            TransferStatus::Failed | TransferStatus::Declined => cx.theme().danger,
             TransferStatus::Cancelled | TransferStatus::Skipped => cx.theme().muted_foreground,
             _ => cx.theme().foreground,
         };

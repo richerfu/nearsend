@@ -69,6 +69,9 @@ impl CertPair {
             .use_rustls_tls()
             .danger_accept_invalid_certs(true)
             .identity(identity)
+            .connect_timeout(std::time::Duration::from_secs(5))
+            // Never forward upload metadata or file bodies to a redirect target.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
     }
 }

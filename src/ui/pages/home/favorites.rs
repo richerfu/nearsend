@@ -394,15 +394,20 @@ impl HomePage {
             };
             let _ = window_handle.update(cx, |_, window, cx| {
                 let _ = home_entity.update(cx, |this, cx| {
-                    if probe_result.is_none() {
+                    let Some(peer) = probe_result else {
                         this.open_simple_notice_dialog(
                             "收藏设备暂不可达，请确认设备在线并在同一网络。",
                             window,
                             cx,
                         );
                         return;
-                    }
-                    this.execute_send(favorite.ip.clone(), favorite.port, window, cx);
+                    };
+                    this.send_state.target_device = Some(peer.info);
+                    this.execute_send(
+                        DeviceEndpoint::discovered(peer.ip, peer.port, peer.https),
+                        window,
+                        cx,
+                    );
                 });
             });
         })

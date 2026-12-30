@@ -1,11 +1,10 @@
 //! Send tab state and types (selected files, nearby devices, send mode, etc.).
 
+use crate::core::send_target::DeviceEndpoint;
 use localsend::http::state::ClientInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
 
 /// Send content type: 文件 / 媒体 / 文本 / 文件夹
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -25,44 +24,13 @@ pub enum SendMode {
     Link,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SendSessionStatus {
-    Idle,
-    Preparing,
-    PinRequired,
-    Sending,
-    Completed,
-    Declined,
-    RecipientBusy,
-    TooManyAttempts,
-    CancelledByUser,
-    Failed,
-}
+pub use crate::state::send_selection_state::SendSelectionItem as SelectedFileInfo;
 
-/// Information about a selected file.
-#[derive(Clone, Debug)]
-pub struct SelectedFileInfo {
-    pub path: PathBuf,
-    pub source_uri: Option<String>,
-    pub name: String,
-    pub size: u64,
-    pub file_type: String, // e.g. "image/png", "application/pdf", or extension
-    pub text_content: Option<String>, // For text messages
-}
-
-#[derive(Clone, Debug)]
-pub struct DeviceEndpoint {
-    pub ip: String,
-    pub port: u16,
-    pub https: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct ActiveSendContext {
-    pub ip: String,
-    pub port: u16,
-    pub scheme: Option<String>,
-    pub session_id: Option<String>,
+#[derive(Clone)]
+pub struct RetrySelection {
+    pub target: DeviceEndpoint,
+    pub revision: u64,
+    pub indices: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -99,14 +67,8 @@ pub struct SendPageState {
     pub show_send_mode_menu: bool,
     pub target_device: Option<ClientInfo>,
     pub target_ip: Option<String>,
-    pub pending_send: bool,
-    pub session_status: SendSessionStatus,
-    pub session_status_text: Option<String>,
-    pub last_send_ip: Option<String>,
-    pub last_send_port: Option<u16>,
-    pub active_send_cancel_flag: Option<Arc<AtomicBool>>,
-    pub active_send_context: Option<Arc<Mutex<ActiveSendContext>>>,
-    pub active_transfer_id: Option<String>,
+    pub active_send: Option<CancellationToken>,
+    pub retry: Option<RetrySelection>,
     pub has_scanned_once: bool,
     pub suppress_next_nearby_row_click: bool,
     pub favorite_tokens: HashSet<String>,
@@ -168,14 +130,8 @@ impl Default for SendPageState {
             show_send_mode_menu: false,
             target_device: None,
             target_ip: None,
-            pending_send: false,
-            session_status: SendSessionStatus::Idle,
-            session_status_text: None,
-            last_send_ip: None,
-            last_send_port: None,
-            active_send_cancel_flag: None,
-            active_send_context: None,
-            active_transfer_id: None,
+            active_send: None,
+            retry: None,
             has_scanned_once: false,
             suppress_next_nearby_row_click: false,
             favorite_tokens: loaded_favorites.tokens,
