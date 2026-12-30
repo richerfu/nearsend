@@ -3,47 +3,62 @@
 use super::*;
 
 impl HomePage {
-    pub(crate) fn poll_system_shares(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn poll_system_shares(
+        &mut self,
+        window_handle: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
         let requests = crate::platform::system_share::drain_system_shares();
         if requests.is_empty() {
             return;
         }
 
         let mut texts = Vec::new();
-        let mut picked = Vec::new();
+        let mut uris = Vec::new();
         for request in requests {
             texts.extend(request.texts);
-            picked.extend(request.uris.into_iter().filter_map(|uri| {
-                let resolved = crate::platform::file_picker::picker_uri_to_path_with_uri(&uri);
-                if resolved.is_none() {
-                    log::warn!("unable to resolve system-shared URI: {uri}");
-                }
-                resolved.map(|(uri, path)| (uri, crate::core::send_path::SendPath::Local(path)))
-            }));
+            uris.extend(request.uris);
         }
-
-        let mut added = 0usize;
-        self.send_selection_state.update(cx, |state, state_cx| {
-            for text in texts {
-                state.add_text(text);
-                added += 1;
-            }
-            added += state.add_picker_paths_recursive(picked);
-            if added > 0 {
-                state_cx.notify();
-            }
-        });
-        if added == 0 {
-            log::warn!("system share contained no readable file or text content");
-            return;
-        }
-
-        self.sync_selected_files_from_shared(cx);
-        self.current_tab = TabType::Send;
-        self.navigation.update(cx, |navigation, cx| {
-            navigation.reset(routes::HOME, cx);
-        });
-        cx.notify();
+        let job = self
+            .app_state
+            .read(cx)
+            .tokio_handle
+            .spawn(crate::platform::file_picker::resolve_send_uris(uris, false));
+        let home = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let picked = job.await;
+            let _ = window_handle.update(cx, |_, window, cx| {
+                home.update(cx, |this, cx| {
+                    let Ok(picked) = picked else {
+                        this.open_simple_notice_dialog(
+                            "无法读取分享内容，请重新分享。",
+                            window,
+                            cx,
+                        );
+                        return;
+                    };
+                    let summary = this.send_selection_state.update(cx, |state, cx| {
+                        let summary = state.import(picked, texts);
+                        if summary.added > 0 {
+                            cx.notify();
+                        }
+                        summary
+                    });
+                    if summary.added > 0 {
+                        this.sync_selected_files_from_shared(cx);
+                        this.current_tab = TabType::Send;
+                        this.navigation
+                            .update(cx, |navigation, cx| navigation.reset(routes::HOME, cx));
+                    }
+                    if let Some(message) = summary.notice() {
+                        this.open_simple_notice_dialog(&message, window, cx);
+                    }
+                    cx.notify();
+                    window.refresh();
+                });
+            });
+        })
+        .detach();
     }
 
     #[allow(dead_code)]

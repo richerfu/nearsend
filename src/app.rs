@@ -249,10 +249,11 @@ impl gpui::Render for AppRoot {
             .detach();
         }
 
+        let share_window = window.window_handle();
         // A cold-start share can arrive before AppRoot exists, so always drain
         // once before installing the notification-driven listener.
         let _ = self.home_entity.update(cx, |home, cx| {
-            home.poll_system_shares(cx);
+            home.poll_system_shares(share_window, cx);
         });
         if !self.system_share_listener_started {
             self.system_share_listener_started = true;
@@ -261,7 +262,7 @@ impl gpui::Render for AppRoot {
                 if this
                     .update(cx, |this, cx| {
                         let _ = this.home_entity.update(cx, |home, cx| {
-                            home.poll_system_shares(cx);
+                            home.poll_system_shares(share_window, cx);
                         });
                         cx.notify();
                     })

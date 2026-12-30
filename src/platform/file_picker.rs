@@ -1,4 +1,4 @@
-use crate::core::send_path::SendPath;
+use crate::core::send_path::{resolve_paths, ResolvedPaths, SendPath};
 use std::path::{Path, PathBuf};
 
 use napi_ohos::{Error, Result};
@@ -34,7 +34,7 @@ fn ensure_directory_picker_supported() -> Result<()> {
 }
 
 pub enum PathPickOutcome {
-    Success(Vec<(String, SendPath)>),
+    Success(ResolvedPaths),
     Cancelled,
     Failed,
 }
@@ -68,26 +68,19 @@ pub async fn pick_send_paths(folder: bool) -> PathPickOutcome {
         log::warn!("persistent access unavailable, using temporary picker read access");
     }
 
-    let mut picked = Vec::new();
-    for uri in uris {
-        if let Some((source_uri, path)) = picker_uri_to_path_with_uri(&uri) {
-            if (folder && path.is_dir()) || (path.is_file() && std::fs::File::open(&path).is_ok()) {
-                picked.push((source_uri, SendPath::Local(path)));
-                continue;
-            }
-        }
-        if uri.starts_with("file://media/") {
-            match cache_media(&uri).await {
-                Ok(path) => picked.push((uri, path)),
-                Err(_) => log::warn!("cannot read gallery selection via URI"),
-            }
-        }
-    }
-    if picked.is_empty() {
-        PathPickOutcome::Failed
-    } else {
-        PathPickOutcome::Success(picked)
-    }
+    PathPickOutcome::Success(resolve_send_uris(uris, folder).await)
+}
+
+/// Incoming shares have temporary grants. They use the same read fallback
+/// as picker results, without requesting persistent permissions.
+pub async fn resolve_send_uris(uris: Vec<String>, folder: bool) -> ResolvedPaths {
+    resolve_paths(
+        uris,
+        folder,
+        picker_uri_to_path_with_uri,
+        |uri| async move { cache_media(&uri).await.ok() },
+    )
+    .await
 }
 
 async fn cache_media(uri: &str) -> Result<SendPath> {

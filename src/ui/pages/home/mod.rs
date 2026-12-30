@@ -18,9 +18,7 @@ mod settings_state;
 mod settings_tab;
 
 pub use receive_state::{IncomingTransferRequest, QuickSaveMode, ReceivePageState};
-pub use send_state::{
-    SelectedFileInfo, SendContentType, SendMode, SendPageState, SendSessionStatus,
-};
+pub use send_state::{SelectedFileInfo, SendContentType, SendMode, SendPageState};
 pub use settings_state::{
     ColorMode, NetworkFilterMode, SendModeSetting, SettingsPageState, ThemeMode,
 };
@@ -275,19 +273,6 @@ enum ClipboardPickOutcome {
     Empty,
     PermissionDenied,
     ReadFailed,
-}
-
-enum SendUiMessage {
-    Notice(String),
-    UpdateStatus {
-        status: SendSessionStatus,
-        message: Option<String>,
-    },
-    RequestPin {
-        show_invalid_pin: bool,
-        responder: oneshot::Sender<Option<String>>,
-    },
-    RefreshProgress,
 }
 
 fn detect_primary_route_ipv4() -> Option<Ipv4Addr> {

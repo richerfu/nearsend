@@ -25,6 +25,7 @@ class IdentityTestRunner:
     def run(self, toolchain, clippy):
         names = (
             "rcgen", "rustls", "reqwest", "serde", "serde_json", "sha2", "tempfile",
+            "localsend", "uuid", "tokio-util", "futures-util",
             "thiserror", "tokio", "tokio-rustls", "hyper", "hyper-util", "http-body-util", "bytes",
         )
         with tempfile.TemporaryDirectory(prefix="nearsend-identity-tests-") as directory:
@@ -34,13 +35,16 @@ class IdentityTestRunner:
             shutil.copyfile(self.root / "src/core/cert.rs", source / "cert.rs")
             shutil.copytree(self.root / "src/core/cert", source / "cert")
             (source / "core").mkdir()
-            for name in ("send_path.rs", "send_target.rs"):
+            for name in ("send_path.rs", "send_target.rs", "outgoing.rs"):
                 shutil.copyfile(self.root / "src/core" / name, source / "core" / name)
-            shutil.copyfile(self.root / "src/state/send_selection_state.rs", source / "send_selection_state.rs")
+            (source / "state").mkdir()
+            for name in ("send_selection_state.rs", "transfer_state.rs"):
+                shutil.copyfile(self.root / "src/state" / name, source / "state" / name)
+            shutil.copytree(self.root / "src/core/outgoing", source / "core/outgoing")
             (source / "lib.rs").write_text(
                 "#![cfg(test)]\nmod cert;\n"
-                "mod core { pub mod send_path; pub mod send_target; }\n"
-                "mod send_selection_state;\n"
+                "mod core { pub mod send_path; pub mod send_target; pub mod outgoing; }\n"
+                "mod state { pub mod send_selection_state; pub mod transfer_state; }\n"
             )
             manifest = [
                 '[package]', 'name = "nearsend-identity-tests"', 'version = "0.0.0"',

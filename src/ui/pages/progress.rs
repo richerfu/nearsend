@@ -47,11 +47,6 @@ impl ProgressPage {
 impl gpui::Render for ProgressPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         let layout = ResponsiveLayout::current(window, cx);
-        let direction_label = match self.direction {
-            TransferDirection::Send => "发送中",
-            TransferDirection::Receive => "接收中",
-        };
-
         let direction_icon = match self.direction {
             TransferDirection::Send => paths::UPLOAD,
             TransferDirection::Receive => paths::DOWNLOAD,
@@ -70,7 +65,7 @@ impl gpui::Render for ProgressPage {
                 } else {
                     String::new()
                 };
-                let file_count = format!(
+                let mut file_count = format!(
                     "{}/{}",
                     t.files
                         .iter()
@@ -78,6 +73,14 @@ impl gpui::Render for ProgressPage {
                         .count(),
                     t.files.len()
                 );
+                let skipped = t
+                    .files
+                    .iter()
+                    .filter(|f| f.status == TransferStatus::Skipped)
+                    .count();
+                if skipped > 0 {
+                    file_count.push_str(&format!("，已跳过 {skipped} 个"));
+                }
                 let current = t.file_name.clone();
                 (t.progress, t.status, speed, file_count, current)
             } else {
@@ -90,27 +93,26 @@ impl gpui::Render for ProgressPage {
                 )
             };
 
-        let is_done = matches!(
-            status,
-            TransferStatus::Completed | TransferStatus::Failed | TransferStatus::Cancelled
-        );
-        let is_loading = matches!(status, TransferStatus::Pending | TransferStatus::InProgress);
-
-        let trailing =
-            if self.direction == TransferDirection::Send && status != TransferStatus::InProgress {
-                header_icon_button(
-                    "progress-retry",
-                    paths::REFRESH,
-                    cx,
-                    |_this, window, _cx| {
-                        crate::core::send_retry_events::request_send_retry();
-                        window.refresh();
-                    },
-                )
-                .into_any_element()
-            } else {
-                div().w(px(40.)).h(px(40.)).into_any_element()
-            };
+        let direction_label = match self.direction {
+            TransferDirection::Send => transfer.as_ref().map_or("发送", TransferInfo::title),
+            TransferDirection::Receive => "接收中",
+        };
+        let is_loading = status.active();
+        let is_done = !is_loading;
+        let trailing = if self.direction == TransferDirection::Send && status.retryable() {
+            header_icon_button(
+                "progress-retry",
+                paths::REFRESH,
+                cx,
+                |_this, window, _cx| {
+                    crate::core::send_retry_events::request_send_retry();
+                    window.refresh();
+                },
+            )
+            .into_any_element()
+        } else {
+            div().w(px(40.)).h(px(40.)).into_any_element()
+        };
 
         v_flex()
             .size_full()
@@ -223,16 +225,11 @@ impl gpui::Render for ProgressPage {
                                         device_name: t.device_name.clone(),
                                         status: file.status,
                                         direction: t.direction,
-                                        progress: if file.file_size > 0 {
-                                            file.bytes_transferred as f64 / file.file_size as f64
-                                        } else {
-                                            0.0
-                                        },
+                                        progress: file.progress(),
                                         bytes_sent: file.bytes_transferred,
                                         total_bytes: file.file_size,
                                         file_name: file.file_name.clone(),
                                         speed_bytes_per_sec: 0,
-                                        eta_seconds: None,
                                         files: vec![],
                                     };
                                     div()

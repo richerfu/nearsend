@@ -41,3 +41,41 @@ impl AsRef<Path> for SendPath {
         }
     }
 }
+
+/// A provider may grant access to only some of the requested URIs.
+#[derive(Default)]
+pub struct ResolvedPaths {
+    pub files: Vec<(String, SendPath)>,
+    pub unreadable: usize,
+}
+
+pub async fn resolve_paths<F, Fut>(
+    uris: Vec<String>,
+    allow_folder: bool,
+    local: impl Fn(&str) -> Option<(String, PathBuf)>,
+    cache: F,
+) -> ResolvedPaths
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Option<SendPath>>,
+{
+    let mut result = ResolvedPaths::default();
+    for uri in uris {
+        if let Some((source, path)) = local(&uri) {
+            if (allow_folder && path.is_dir())
+                || (path.is_file() && std::fs::File::open(&path).is_ok())
+            {
+                result.files.push((source, SendPath::Local(path)));
+                continue;
+            }
+        }
+        if uri.starts_with("file://media/") {
+            if let Some(path) = cache(uri.clone()).await {
+                result.files.push((uri, path));
+                continue;
+            }
+        }
+        result.unreadable += 1;
+    }
+    result
+}

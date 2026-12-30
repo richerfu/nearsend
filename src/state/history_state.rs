@@ -46,6 +46,13 @@ impl HistoryState {
         self.persist_to_disk();
     }
 
+    pub fn add_batch(&mut self, entries: Vec<HistoryEntry>) {
+        if !entries.is_empty() {
+            self.entries.splice(0..0, entries);
+            self.persist_to_disk();
+        }
+    }
+
     pub fn remove_entry(&mut self, id: &str) {
         self.entries.retain(|e| e.id != id);
         self.persist_to_disk();

@@ -1,4 +1,5 @@
-use crate::core::send_path::SendPath;
+use crate::core::send_path::{ResolvedPaths, SendPath};
+use crate::state::transfer_state::TransferStatus;
 use std::path::PathBuf;
 
 /// Canonical selected-send entry shared by send tab and the edit page.
@@ -27,6 +28,37 @@ impl SendSelectionItem {
     }
 }
 
+#[derive(Default, Debug)]
+pub struct ImportSummary {
+    pub added: usize,
+    pub unreadable: usize,
+    pub duplicates: usize,
+}
+
+impl ImportSummary {
+    pub fn notice(&self) -> Option<String> {
+        if self.unreadable > 0 {
+            let mut text = format!("已添加 {} 项，{} 项无法读取。", self.added, self.unreadable);
+            if self.duplicates > 0 {
+                text.push_str(&format!("另有 {} 项已在列表中。", self.duplicates));
+            }
+            text.push_str("请检查文件和访问权限后重新选择。");
+            Some(text)
+        } else if self.added == 0 {
+            Some(
+                if self.duplicates > 0 {
+                    "所选文件已在发送列表中。"
+                } else {
+                    "未找到可发送的文件，请确认文件可读。"
+                }
+                .into(),
+            )
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SendSelectionState {
     items: Vec<SendSelectionItem>,
@@ -44,6 +76,47 @@ impl SendSelectionState {
 
     pub fn total_size(&self) -> u64 {
         self.items.iter().map(|f| f.size).sum()
+    }
+
+    /// The indices are in selection order. Never remove newly added content
+    /// or send it to an earlier target when a share arrives during an upload.
+    pub fn finish_attempt(
+        &mut self,
+        revision: u64,
+        indices: &[usize],
+        statuses: &[TransferStatus],
+        single: bool,
+    ) -> Vec<usize> {
+        if revision != self.revision {
+            return Vec::new();
+        }
+        let mut retry = Vec::new();
+        let mut removed = 0;
+        let mut result = indices
+            .iter()
+            .copied()
+            .zip(statuses.iter().copied())
+            .peekable();
+        let mut index = 0;
+        self.items.retain(|_| {
+            let current = index;
+            index += 1;
+            let Some((_, status)) = result.next_if(|(i, _)| *i == current) else {
+                return true;
+            };
+            if status.retryable() {
+                retry.push(current - removed);
+            }
+            if single && status == TransferStatus::Completed {
+                removed += 1;
+                return false;
+            }
+            true
+        });
+        if removed > 0 {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        retry
     }
 
     pub fn clear(&mut self) {
@@ -65,26 +138,6 @@ impl SendSelectionState {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    #[allow(dead_code)]
-    pub fn add_paths_recursive(&mut self, paths: Vec<PathBuf>) -> usize {
-        let mut added = 0usize;
-        for path in paths {
-            if path.is_dir() {
-                added += self.add_directory_recursive(path);
-            } else {
-                added += self.add_single_file(path);
-            }
-        }
-        added
-    }
-
-    pub fn already_selected(&self, picked: &[(String, SendPath)]) -> bool {
-        !picked.is_empty()
-            && picked
-                .iter()
-                .all(|(uri, path)| self.contains_file(path, Some(uri)))
-    }
-
     fn contains_file(&self, path: &SendPath, uri: Option<&str>) -> bool {
         self.items.iter().any(|item| {
             item.text_content.is_none()
@@ -93,17 +146,29 @@ impl SendSelectionState {
         })
     }
 
-    pub fn add_picker_paths_recursive(&mut self, picked: Vec<(String, SendPath)>) -> usize {
-        let mut added = 0usize;
-        for (uri, path) in picked {
+    pub fn import(&mut self, picked: ResolvedPaths, texts: Vec<String>) -> ImportSummary {
+        let mut summary = ImportSummary {
+            added: texts.len(),
+            unreadable: picked.unreadable,
+            duplicates: 0,
+        };
+        for text in texts {
+            self.add_text(text);
+        }
+        for (uri, path) in picked.files {
             if path.as_ref().is_dir() {
-                added += self.add_directory_recursive(path.as_ref().to_owned());
+                let name = path
+                    .as_ref()
+                    .file_name()
+                    .map(|v| v.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "folder".to_string());
+                self.add_directory_entries(path.as_ref(), &name, &mut summary);
             } else {
                 let name = path.display_name();
-                added += self.add_file_with_name(path, Some(uri), name);
+                self.add_file_with_name(path, Some(uri), name, &mut summary);
             }
         }
-        added
+        summary
     }
 
     pub fn update_text(&mut self, index: usize, text: String) {
@@ -119,45 +184,34 @@ impl SendSelectionState {
         }
     }
 
-    fn add_directory_recursive(&mut self, root: PathBuf) -> usize {
-        let root_name = root
-            .file_name()
-            .map(|v| v.to_string_lossy().to_string())
-            .unwrap_or_else(|| "folder".to_string());
-        self.add_directory_entries(&root, &root, &root_name)
-    }
-
     fn add_directory_entries(
         &mut self,
-        root: &PathBuf,
-        current: &PathBuf,
-        root_name: &str,
-    ) -> usize {
-        let mut added = 0usize;
-        let Ok(entries) = std::fs::read_dir(current) else {
-            return 0;
+        dir: &std::path::Path,
+        prefix: &str,
+        summary: &mut ImportSummary,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            summary.unreadable += 1;
+            return;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                summary.unreadable += 1;
+                continue;
+            };
             let path = entry.path();
+            let name = format!(
+                "{prefix}/{}",
+                entry.file_name().to_string_lossy().replace('\\', "/")
+            );
             if path.is_dir() {
-                added += self.add_directory_entries(root, &path, root_name);
-            } else if path.is_file() {
-                let Ok(relative) = path.strip_prefix(root) else {
-                    continue;
-                };
-                let relative_name = relative.to_string_lossy().replace('\\', "/");
-                let display_name = format!("{}/{}", root_name, relative_name);
-                added += self.add_file_with_name(SendPath::Local(path), None, display_name);
+                self.add_directory_entries(&path, &name, summary);
+            } else if path.is_file() && std::fs::File::open(&path).is_ok() {
+                self.add_file_with_name(SendPath::Local(path), None, name, summary);
+            } else {
+                summary.unreadable += 1;
             }
         }
-        added
-    }
-
-    #[allow(dead_code)]
-    fn add_single_file(&mut self, path: PathBuf) -> usize {
-        let path = SendPath::Local(path);
-        let name = path.display_name();
-        self.add_file_with_name(path, None, name)
     }
 
     fn add_file_with_name(
@@ -165,13 +219,18 @@ impl SendSelectionState {
         path: SendPath,
         source_uri: Option<String>,
         display_name: String,
-    ) -> usize {
+        summary: &mut ImportSummary,
+    ) {
         if self.contains_file(&path, source_uri.as_deref()) {
-            return 0;
+            summary.duplicates += 1;
+            return;
         }
         let metadata = match std::fs::metadata(&path) {
             Ok(meta) if meta.is_file() => meta,
-            _ => return 0,
+            _ => {
+                summary.unreadable += 1;
+                return;
+            }
         };
         self.items.push(SendSelectionItem {
             path,
@@ -182,7 +241,7 @@ impl SendSelectionState {
             text_content: None,
         });
         self.revision = self.revision.wrapping_add(1);
-        1
+        summary.added += 1;
     }
 }
 
@@ -209,7 +268,14 @@ fn infer_file_type(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{SendPath, SendSelectionState};
+    use super::{ResolvedPaths, SendPath, SendSelectionState};
+
+    fn paths(files: Vec<(String, SendPath)>) -> ResolvedPaths {
+        ResolvedPaths {
+            files,
+            unreadable: 0,
+        }
+    }
     use std::fs;
 
     fn cached_image() -> SendPath {
@@ -226,13 +292,15 @@ mod tests {
         let uri = "file://media/Photo/12/IMG_1/summer%201.JPG".to_string();
         let mut state = SendSelectionState::default();
         assert_eq!(
-            state.add_picker_paths_recursive(vec![(uri.clone(), cached_image())]),
+            state
+                .import(paths(vec![(uri.clone(), cached_image())]), vec![])
+                .added,
             1
         );
         let duplicate = vec![(uri.clone(), cached_image())];
-        assert!(state.already_selected(&duplicate));
+
         let duplicate_path = duplicate[0].1.as_ref().to_owned();
-        assert_eq!(state.add_picker_paths_recursive(duplicate), 0);
+        assert_eq!(state.import(paths(duplicate), vec![]).duplicates, 1);
         assert!(!duplicate_path.exists());
 
         let selected = &state.items()[0];
@@ -256,18 +324,26 @@ mod tests {
         let local = dir.path().join("notes.txt");
         fs::write(&local, b"hello").unwrap();
         let mut state = SendSelectionState::default();
-        let count = state.add_picker_paths_recursive(vec![
-            (
-                "file://docs/missing".into(),
-                SendPath::Local(dir.path().join("missing")),
-            ),
-            (
-                "file://docs/notes.txt".into(),
-                SendPath::Local(local.clone()),
-            ),
-            ("file://media/Photo/1".into(), cached_image()),
-        ]);
-        assert_eq!(count, 2);
+        let result = state.import(
+            paths(vec![
+                (
+                    "file://docs/missing".into(),
+                    SendPath::Local(dir.path().join("missing")),
+                ),
+                (
+                    "file://docs/notes.txt".into(),
+                    SendPath::Local(local.clone()),
+                ),
+                ("file://media/Photo/1".into(), cached_image()),
+            ]),
+            vec![],
+        );
+        assert_eq!(result.added, 2);
+        assert_eq!(result.unreadable, 1);
+        assert!(result
+            .notice()
+            .unwrap()
+            .contains("已添加 2 项，1 项无法读取"));
         assert_eq!(state.total_size(), 15);
         assert_eq!(state.items()[0].path.history_path(), local);
         assert_eq!(state.items()[0].file_type, "text/plain");
@@ -301,5 +377,67 @@ mod tests {
         state.clear();
         assert_ne!(state.revision(), revision);
         assert!(state.items().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use TransferStatus::*;
+
+    #[test]
+    fn retry_identifies_items_even_with_duplicate_display_names_and_multiple_attempts() {
+        for single in [true, false] {
+            let mut state = SendSelectionState::default();
+            for _ in 0..4 {
+                state.add_text("same name".into());
+            }
+            let retry = state.finish_attempt(
+                state.revision(),
+                &[0, 1, 2, 3],
+                &[Completed, Failed, Skipped, Failed],
+                single,
+            );
+            assert_eq!(retry, if single { vec![0, 2] } else { vec![1, 3] });
+            let retry =
+                state.finish_attempt(state.revision(), &retry, &[Completed, Cancelled], single);
+            assert_eq!(retry, if single { vec![1] } else { vec![3] });
+            let revision = state.revision();
+            state.add_text("new share".into());
+            assert!(state
+                .finish_attempt(revision, &retry, &[Failed], single)
+                .is_empty());
+            assert_eq!(state.items().last().unwrap().name, "new share");
+        }
+    }
+
+    #[tokio::test]
+    async fn share_and_picker_use_original_uri_when_only_provider_can_read_media() {
+        let uri = "file://media/Photo/123/one.jpg".to_string();
+        let paths = crate::core::send_path::resolve_paths(
+            vec![uri.clone(), "file://docs/missing".into()],
+            false,
+            |uri| Some((uri.to_string(), PathBuf::from("/missing/one.jpg"))),
+            |requested| async move {
+                assert_eq!(requested, "file://media/Photo/123/one.jpg");
+                let tmp = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+                std::fs::write(&tmp, b"test").unwrap();
+                Some(SendPath::Cached {
+                    file: tmp.into(),
+                    name: "one.jpg".into(),
+                })
+            },
+        )
+        .await;
+        let mut state = SendSelectionState::default();
+        let summary = state.import(paths, vec![]);
+        assert_eq!(summary.added, 1);
+        assert_eq!(summary.unreadable, 1);
+        assert!(summary
+            .notice()
+            .unwrap()
+            .contains("已添加 1 项，1 项无法读取"));
+        assert_eq!(state.items()[0].source_uri, Some(uri));
+        assert_eq!(state.items()[0].file_type, "image/jpeg");
     }
 }

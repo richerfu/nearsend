@@ -52,40 +52,22 @@ impl HomePage {
             };
             match outcome {
                 PathPickOutcome::Success(picked) => {
-                    let mut added = 0usize;
-                    let mut duplicate = false;
-                    let _ = send_selection_state.update(cx, |state, state_cx| {
-                        if state.already_selected(&picked) {
-                            duplicate = true;
-                            return;
+                    let summary = send_selection_state.update(cx, |state, cx| {
+                        let summary = state.import(picked, Vec::new());
+                        if summary.added > 0 {
+                            cx.notify();
                         }
-                        added = state.add_picker_paths_recursive(picked);
-                        if added > 0 {
-                            state_cx.notify();
-                        }
+                        summary
                     });
-                    if added > 0 {
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let _ = home_entity.update(cx, |this, cx| {
-                                this.sync_selected_files_from_shared(cx);
-                                cx.notify();
-                            });
-                            window.refresh();
-                        });
-                        return;
-                    }
                     let _ = window_handle.update(cx, |_, window, cx| {
-                        let _ = home_entity.update(cx, |this, cx| {
-                            this.open_simple_notice_dialog(
-                                if duplicate {
-                                    "所选文件已在发送列表中。"
-                                } else {
-                                    "未找到可发送的文件，请确认文件可读。"
-                                },
-                                window,
-                                cx,
-                            );
+                        home_entity.update(cx, |this, cx| {
+                            this.sync_selected_files_from_shared(cx);
+                            if let Some(message) = summary.notice() {
+                                this.open_simple_notice_dialog(&message, window, cx);
+                            }
+                            cx.notify();
                         });
+                        window.refresh();
                     });
                 }
                 PathPickOutcome::Cancelled => {}
